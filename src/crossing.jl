@@ -6,6 +6,7 @@ mutable struct CrossingState{X, A}
     side::Int       # tracked sign of `x`
     arrival::Int    # side `x` reached zero from; 0 if it started at zero
     seen::Int       # sign of `x` at the latest evaluation off `side`
+    tseen::Any      # time of that evaluation
     pending::Bool   # the last tick was located before `x` took its new sign
     tclear::Any     # first time at which `x` is known to have that sign
     undo::Int       # `side` before the pending tick
@@ -56,6 +57,7 @@ function (c::CrossingSideCondition)(u, t, integrator)
     # `CrossingSync`): locate it just after the start rather than bracket from the wrong side
     t == integrator.tprev && return float(state.side)
     state.seen = x > 0 ? 1 : x < 0 ? -1 : 0
+    state.tseen = t
     # Differs from the live value `x` by `oneunit(x)` at the same point, so that DiffEqBase
     # does not mistake the next step's start for the root it just handled
     return -(oneunit(x) + abs(x)) * state.side
@@ -65,6 +67,7 @@ function (c::CrossingSideCondition)(cb, u, t, integrator)
     state.side = signof(state, u, t, integrator)
     state.arrival = 0
     state.seen = 0
+    state.tseen = nothing
     state.pending = false
     return if state.initial
         state.affect!(integrator, 0, state.side)
@@ -85,6 +88,7 @@ function (c::CrossingZeroCondition)(u, t, integrator)
     (iszero(x) || t == integrator.tprev) && return -1.0
     isnan(x) && return float(x)
     state.seen = x > 0 ? 1 : -1
+    state.tseen = t
     return 1.0
 end
 
@@ -110,10 +114,11 @@ function (a::CrossingAffect)(integrator)
             crossing_transition!(state, integrator, actual)
         end
     end
-    # A left root-find stops where `x` still has its old sign: take the new one from the
-    # other end of the bracket.
+    # A left root estimate can be several floats from the observed off-side endpoint.
+    # Use that endpoint to classify a zero and to suppress repeated detection.
     next = actual == state.side ? state.seen : actual
-    tclear = crossing_rightfloat(integrator.t, integrator)
+    tclear = !state.right && actual == state.side ? state.tseen :
+        crossing_rightfloat(integrator.t, integrator)
     if iszero(next) && !iszero(state.side)
         # `x` may be zero at a single float in passing: look one float beyond the zero,
         # unless that is past the end of the solve.
@@ -230,7 +235,7 @@ function CrossingCallback(x, affect!; right = true, initial = false, kwargs...)
         haskey(kwargs, k) &&
             throw(ArgumentError("`$k` is set by `CrossingCallback` and cannot be passed to it"))
     end
-    state = CrossingState(x, affect!, right, initial, 0, 0, 0, false, nothing, 0, 0)
+    state = CrossingState(x, affect!, right, initial, 0, 0, 0, nothing, false, nothing, 0, 0)
     rootfind = right ? SciMLBase.RightRootFind : SciMLBase.LeftRootFind
     side = CrossingSideCondition(state)
     tick! = CrossingAffect(state)

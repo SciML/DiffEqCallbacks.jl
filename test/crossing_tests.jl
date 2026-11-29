@@ -155,6 +155,36 @@ end
     end
 end
 
+@testset "root at the time origin" begin
+    x = (u, t, integrator) -> t
+    cases = (
+        ((-1.0, 1.0), (-1, 1)), ((-1.0, 0.0), (-1, 0)),
+        ((1.0, -1.0), (1, -1)), ((1.0, 0.0), (1, 0)),
+    )
+    for (tspan, signs) in cases, right in (false, true)
+        @testset "tspan = $tspan, right = $right" begin
+            prob = ODEProblem((u, p, t) -> [0.0], [0.0], tspan)
+            options = (; adaptive = false, dt = 0.25)
+            ticks = Tuple{Float64, Int, Int}[]
+            cb = CrossingCallback(x, (i, prev, next) -> push!(ticks, (i.t, prev, next)); right)
+            sol = solve(prob, Tsit5(); callback = cb, options...)
+            @test [(prev, next) for (_, prev, next) in ticks] == [signs]
+            @test all(tick -> isapprox(tick[1], 0.0; atol = 1.0e-14), ticks)
+            @test sol.retcode == SciMLBase.ReturnCode.Success
+            @test sol.t[end] == last(tspan)
+
+            control_times = Float64[]
+            rootfind = right ? SciMLBase.RightRootFind : SciMLBase.LeftRootFind
+            control = ContinuousCallback(x, i -> push!(control_times, i.t); rootfind)
+            reference = solve(prob, Tsit5(); callback = control, options...)
+            @test length(control_times) == 1
+            @test all(t -> isapprox(t, 0.0; atol = 1.0e-14), control_times)
+            @test reference.retcode == SciMLBase.ReturnCode.Success
+            @test reference.t[end] == last(tspan)
+        end
+    end
+end
+
 @testset "end time after reinit!" begin
     ticks = Tuple{Float64, Int, Int}[]
     cb = CrossingCallback(
