@@ -23,12 +23,18 @@ sol = solve(prob, Tsit5(), callback = cb)
 
 # test do syntax
 p .= startp # reset startp
+events = Float64[]
 cbdoo = PresetTimeCallback(0.5) do integrator
+    push!(events, integrator.t)
     integrator.p .= rand(4, 4)
 end
 sol = solve(prob, Tsit5(), callback = cbdoo)
 @test 0.5 ∈ sol.t
 @test p != startp
+@test events == [0.5]
+
+@test_throws ArgumentError PresetTimeCallback(identity, sin)
+@test_throws ArgumentError PresetTimeCallback(identity, sin; filter_tstops = false)
 
 p = rand(4, 4)
 startp = copy(p)

@@ -5,7 +5,7 @@ PresetTimeCallback(tstops, user_affect!;
     filter_tstops = true,
     kwargs...)
 
-PresetTimeCallback(user_affect!::Function, tstops; kwargs...)
+PresetTimeCallback(user_affect!::Function, tstops::Union{Number, AbstractVector}; kwargs...)
 ```
 
 A callback that adds callback `affect!` calls at preset times. No playing around with
@@ -63,7 +63,7 @@ function PresetTimeCallback(tstops, user_affect!;
     DiscreteCallback(condition, user_affect!; initialize = initialize_preset, kwargs...)
 end
 
-function PresetTimeCallback(affect!::Function, ts; kwargs...)
+function PresetTimeCallback(affect!::Function, ts::Union{Number, AbstractVector}; kwargs...)
     PresetTimeCallback(ts, affect!; kwargs...)
 end
 
