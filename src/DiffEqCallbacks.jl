@@ -1,6 +1,7 @@
 module DiffEqCallbacks
 
 using ConcreteStructs: @concrete
+using ConstructionBase: setproperties
 using DataStructures: DataStructures, BinaryMaxHeap, BinaryMinHeap
 using DiffEqBase: get_tstops, get_tstops_array, get_tstops_max
 using DifferentiationInterface: DifferentiationInterface, Constant

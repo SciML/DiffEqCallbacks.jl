@@ -1,5 +1,5 @@
 using Test, OrdinaryDiffEqTsit5, DiffEqCallbacks
-using SciMLBase: SciMLBase, CallbackSet, instantiate_callback
+using SciMLBase: SciMLBase, CallbackSet, DiscreteCallback, instantiate_callback
 
 # Callbacks with state give each integrator its own copy through `instantiate_callback`,
 # which `init` and `solve` apply. The user's functions are shared, not copied.
@@ -72,6 +72,11 @@ end
             functor.affect!
     end
     @test user_affect!(c.condition) === user_affect!(cb.condition) === record!
+
+    # A wrapped `affect!`, as used for sensitivity analysis, is not overwritten
+    wrapper = integrator -> cb.affect!(integrator)
+    wrapped = DiscreteCallback(cb.condition, wrapper; initialize = cb.initialize)
+    @test instantiate_callback(wrapped) === wrapped
 end
 
 @testset "Callbacks with state in their affect" begin

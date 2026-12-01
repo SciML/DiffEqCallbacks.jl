@@ -125,13 +125,15 @@ end
 
 # Each integrator schedules its own times
 function SciMLBase.instantiate_callback(
-        cb::DiscreteCallback{<:IterativeCallbackFunctor{F, A, I, T}}
+        cb::DiscreteCallback{
+            <:IterativeCallbackFunctor{F, A, I, T}, <:IterativeCallbackFunctor,
+        }
     ) where {F, A, I, T}
     f = cb.condition
     g = fresh_iterative_functor(
         f.time_choice, f.user_affect!, f.initialize, f.initial_affect, T
     )
-    return SciMLBase.remake(cb; condition = g, affect! = g, initialize = g)
+    return setproperties(cb; condition = g, affect! = g, initialize = g)
 end
 
 export IterativeCallback
@@ -206,12 +208,14 @@ function add_next_tstop!(integrator, S::PeriodicCallbackAffect)
 end
 
 # Each integrator keeps its own schedule, also when integrators run on the same task
-function SciMLBase.instantiate_callback(cb::DiscreteCallback{<:PeriodicCallbackAffect})
+function SciMLBase.instantiate_callback(
+        cb::DiscreteCallback{<:PeriodicCallbackAffect, <:PeriodicCallbackAffect}
+    )
     S = cb.condition
     fresh = PeriodicCallbackAffect(
         S.affect!, S.Δt, S.phase, S.initial_affect, S.final_affect, S.initialize
     )
-    return SciMLBase.remake(cb; condition = fresh, affect! = fresh, initialize = fresh)
+    return setproperties(cb; condition = fresh, affect! = fresh, initialize = fresh)
 end
 
 """

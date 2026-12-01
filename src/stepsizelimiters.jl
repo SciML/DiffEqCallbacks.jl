@@ -86,7 +86,7 @@ function SciMLBase.instantiate_callback(
     )
     a = cb.affect!
     affect! = StepsizeLimiterAffect(a.dtFE, a.cached_dtcache, a.safety_factor, a.max_step)
-    return SciMLBase.remake(cb; affect!)
+    return setproperties(cb; affect!)
 end
 
 export StepsizeLimiter

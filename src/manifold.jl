@@ -185,7 +185,7 @@ function SciMLBase.instantiate_callback(cb::DiscreteCallback{<:Any, <:ManifoldPr
     affect! = ManifoldProjection(
         a.manifold.f, a.autodiff, jacobian, a.nlsolve, a.kwargs, a.autonomous
     )
-    return SciMLBase.remake(cb; affect!)
+    return setproperties(cb; affect!)
 end
 
 export ManifoldProjection

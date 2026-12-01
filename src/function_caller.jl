@@ -138,7 +138,7 @@ function SciMLBase.instantiate_callback(
     affect! = FunctionCallingAffect(
         a.func, a.funcat, a.funcat_cache, a.func_everystep, a.func_start, 1
     )
-    return SciMLBase.remake(cb; affect!)
+    return setproperties(cb; affect!)
 end
 
 export FunctionCallingCallback

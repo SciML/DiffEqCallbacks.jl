@@ -71,7 +71,7 @@ end
 
 # Each integrator tracks its own maximum
 function SciMLBase.instantiate_callback(cb::DiscreteCallback{<:Any, <:AutoAbstolAffect})
-    return SciMLBase.remake(cb; affect! = AutoAbstolAffect(copy(cb.affect!.curmax)))
+    return setproperties(cb; affect! = AutoAbstolAffect(copy(cb.affect!.curmax)))
 end
 
 export AutoAbstol
