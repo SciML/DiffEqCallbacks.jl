@@ -275,6 +275,32 @@ end
     end
 end
 
+# A dense rational period allocates no more per tick than the equivalent
+# floating-point period.
+@testset "Dense rational PeriodicCallback" begin
+    function dense_solve(dt, n)
+        ticks = Float64[]
+        sizehint!(ticks, n)
+        cb = PeriodicCallback(i -> push!(ticks, i.t), dt)
+        prob = ODEProblem((u, p, t) -> -u / 100, 1.0, (0.0, (n + 1) / 1024))
+        sol = solve(
+            prob, Euler(); dt = 1 / 1024, adaptive = false, save_everystep = false,
+            callback = cb
+        )
+        return sol.retcode, ticks
+    end
+    n = 10_000
+    dense_solve(1 // 1024, 10)
+    dense_solve(1 / 1024, 10)
+    bytes_rational = @allocated (retcode, ticks) = dense_solve(1 // 1024, n)
+    @test retcode == ReturnCode.Success
+    @test ticks == (1:n) ./ 1024
+    bytes_float = @allocated (retcode, ticks) = dense_solve(1 / 1024, n)
+    @test retcode == ReturnCode.Success
+    @test ticks == (1:n) ./ 1024
+    @test bytes_rational <= bytes_float + 64 * n
+end
+
 # A phase that is neither an integer, a rational nor a floating-point number.
 @testset "Rational PeriodicCallback with an irrational phase" begin
     ticks = Rational{Int64}[]
