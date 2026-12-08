@@ -18,6 +18,7 @@ u0 = ones(2)
 function f(du, u, p, t)
     du[1] = u[2]
     du[2] = -u[1]
+    return
 end
 prob = ODEProblem(f, u0, (0.0, 100.0))
 ```
@@ -32,6 +33,7 @@ to conserve the sum of squares:
 ```@example manifold
 function g(resid, u, p, t)
     resid[1] = u[2]^2 + u[1]^2 - 2
+    return
 end
 ```
 
@@ -48,7 +50,7 @@ save after the projection is applied.
 
 ```@example manifold
 sol = solve(prob, Vern7(), save_everystep = false, callback = cb)
-@show sol[end][1]^2 + sol[end][2]^2 ≈ 2
+@show sol.u[end][1]^2 + sol.u[end][2]^2 ≈ 2
 ```
 
 ```@example manifold

@@ -1,15 +1,14 @@
-# NOTE: `fmap` can handle all these cases without us defining them, but it often makes the
-#       code type unstable. So we define them here to make the code type stable.
-# Handle Non-Array Parameters in a Generic Fashion
 """
     recursive_copyto!(y, x)
 
 `y[:] .= vec(x)` for generic `x` and `y`. This is used to handle non-array parameters!
 """
-recursive_copyto!(y, x) = fmap(internal_copyto!, y, x; exclude = isleaf)
+function recursive_copyto! end
+
+recursive_copyto!(y::AbstractArray, x::AbstractArray) = internal_copyto!(y, x)
 
 function internal_copyto!(y, x)
-    hasmethod(copyto!, Tuple{typeof(y), typeof(x)}) ? copyto!(y, x) : nothing
+    return hasmethod(copyto!, Tuple{typeof(y), typeof(x)}) ? copyto!(y, x) : nothing
 end
 
 """
@@ -17,7 +16,9 @@ end
 
 `x .*= -1` for generic `x`. This is used to handle non-array parameters!
 """
-recursive_neg!(x) = fmap(internal_neg!, x; exclude = isleaf)
+function recursive_neg! end
+
+recursive_neg!(x::AbstractArray) = internal_neg!(x)
 
 internal_neg!(x::AbstractArray) = x .*= -1
 internal_neg!(x) = nothing
@@ -27,7 +28,11 @@ internal_neg!(x) = nothing
 
 `x .= 0` for generic `x`. This is used to handle non-array parameters!
 """
-recursive_zero!(x) = fmap(internal_zero!, x; exclude = isleaf)
+function recursive_zero! end
+
+recursive_zero!(x::AbstractArray) = internal_zero!(x)
+recursive_zero!(x::Number) = zero(x)
+recursive_zero!(::Nothing) = nothing
 
 internal_zero!(x::AbstractArray) = fill!(x, false)
 internal_zero!(x) = nothing
@@ -37,7 +42,9 @@ internal_zero!(x) = nothing
 
 `y .-= x` for generic `x` and `y`. This is used to handle non-array parameters!
 """
-recursive_sub!(y, x) = fmap(internal_sub!, y, x; exclude = isleaf)
+function recursive_sub! end
+
+recursive_sub!(y::AbstractArray, x::AbstractArray) = internal_sub!(y, x)
 
 internal_sub!(y::AbstractArray, x::AbstractArray) = y .-= x
 internal_sub!(y, x) = nothing
@@ -47,7 +54,10 @@ internal_sub!(y, x) = nothing
 
 `y .+= x` for generic `x` and `y`. This is used to handle non-array parameters!
 """
-recursive_add!(y, x) = fmap(internal_add!, y, x; exclude = isleaf)
+function recursive_add! end
+
+recursive_add!(y::AbstractArray, x::AbstractArray) = internal_add!(y, x)
+recursive_add!(y::Number, x::Number) = y + x
 
 internal_add!(y::AbstractArray, x::AbstractArray) = y .+= x
 internal_add!(y, x) = nothing
@@ -58,9 +68,9 @@ internal_add!(y, x) = nothing
 
 `similar(λ, size(x))` for generic `x`. This is used to handle non-array parameters!
 """
-allocate_vjp(λ::AbstractArray, x) = fmap(
-    Base.Fix1(allocate_vjp_internal, λ), x; exclude = isleaf)
-allocate_vjp(x) = fmap(similar, x)
+function allocate_vjp end
+
+allocate_vjp(λ::AbstractArray, x) = allocate_vjp_internal(λ, x)
 
 allocate_vjp_internal(λ::AbstractArray, x) = similar(λ, size(x))
 
@@ -69,7 +79,11 @@ allocate_vjp_internal(λ::AbstractArray, x) = similar(λ, size(x))
 
 `zero.(x)` for generic `x`. This is used to handle non-array parameters!
 """
-allocate_zeros(x) = fmap(internal_allocate_zeros, x; exclude = isleaf)
+function allocate_zeros end
+
+allocate_zeros(x::AbstractArray) = internal_allocate_zeros(x)
+allocate_zeros(x::Number) = zero(x)
+allocate_zeros(::Nothing) = nothing
 
 internal_allocate_zeros(x) = hasmethod(zero, Tuple{typeof(x)}) ? zero(x) : nothing
 
@@ -78,7 +92,11 @@ recursive_copy(y)
 
 `copy(y)` for generic `y`. This is used to handle non-array parameters!
 """
-recursive_copy(y) = fmap(internal_copy, y; exclude = isleaf)
+function recursive_copy end
+
+recursive_copy(x::AbstractArray) = internal_copy(x)
+recursive_copy(x::Number) = x
+recursive_copy(::Nothing) = nothing
 
 internal_copy(x) = hasmethod(copy, Tuple{typeof(x)}) ? copy(x) : nothing
 
@@ -87,27 +105,28 @@ internal_copy(x) = hasmethod(copy, Tuple{typeof(x)}) ? copy(x) : nothing
 
 `adjoint(y)` for generic `y`. This is used to handle non-array parameters!
 """
-recursive_adjoint(y) = fmap(internal_adjoint, y; exclude = isleaf)
+function recursive_adjoint end
+
+recursive_adjoint(x::AbstractArray) = internal_adjoint(x)
 
 internal_adjoint(x) = hasmethod(adjoint, Tuple{typeof(x)}) ? adjoint(x) : nothing
 
-# scalar_mul!
-recursive_scalar_mul!(x, α) = fmap(Base.Fix2(internal_scalar_mul!, α), x; exclude = isleaf)
+function recursive_scalar_mul! end
+
+recursive_scalar_mul!(x::AbstractArray, α) = internal_scalar_mul!(x, α)
+recursive_scalar_mul!(x::Number, α) = x * α
+recursive_scalar_mul!(::Nothing, α) = nothing
 
 internal_scalar_mul!(x::Number, α) = x * α
 internal_scalar_mul!(x::AbstractArray, α) = x .*= α
 internal_scalar_mul!(x, α) = nothing
 
-# axpy!
-function recursive_axpy!(α, x, y)
-    fmap((xᵢ, yᵢ) -> internal_axpy!(α, xᵢ, yᵢ), x, y; exclude = isleaf)
-end
+function recursive_axpy! end
+
+recursive_axpy!(α, x::AbstractArray, y::AbstractArray) = internal_axpy!(α, x, y)
+recursive_axpy!(α, x::Number, y::Number) = y + α * x
+# For out-of-place integrands with nothing as accumulator, start accumulation
+recursive_axpy!(α, x, ::Nothing) = α * x
 
 internal_axpy!(α, x::AbstractArray, y::AbstractArray) = axpy!(α, x, y)
 internal_axpy!(α, x, y) = nothing
-
-# isleaf
-isleaf(x) = Functors.isleaf(x)
-
-## BigFloat and such are not bitstype
-isleaf(::AbstractArray{T}) where {T} = isbitstype(T) || T <: Number

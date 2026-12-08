@@ -1,8 +1,16 @@
 """
-    SavedValues{tType<:Real, savevalType}
+    SavedValues{tType <: Real, savevalType}
 
-A struct used to save values of the time in `t::Vector{tType}` and
-additional values in `saveval::Vector{savevalType}`.
+Container used by [`SavingCallback`](@ref) to store saved time points and
+user-defined values.
+
+# Fields
+
+  - `t::Vector{tType}`: saved time points.
+  - `saveval::Vector{savevalType}`: values returned by the saving function.
+
+Construct empty storage with `SavedValues(tType, savevalType)`. The callback appends to both
+vectors in place; do not mutate them while a solve is active.
 """
 struct SavedValues{tType, savevalType}
     t::Vector{tType}
@@ -10,19 +18,38 @@ struct SavedValues{tType, savevalType}
 end
 
 """
-    SavedValues(tType::DataType, savevalType::DataType)
+    SavedValues(tType::Type, savevalType::Type)
 
-Return `SavedValues{tType, savevalType}` with empty storage vectors.
+Construct empty storage for [`SavingCallback`](@ref).
+
+# Arguments
+
+  - `tType`: the element type of saved time points.
+  - `savevalType`: the element type of saved values returned by the saving function.
+
+# Returns
+
+  - `SavedValues{tType, savevalType}`: storage whose `t` and `saveval` vectors are empty.
+
+# Examples
+
+```julia
+using DiffEqCallbacks
+
+saved_values = SavedValues(Float64, Tuple{Float64, Float64})
+```
 """
 function SavedValues(::Type{tType}, ::Type{savevalType}) where {tType, savevalType}
-    SavedValues{tType, savevalType}(Vector{tType}(), Vector{savevalType}())
+    return SavedValues{tType, savevalType}(Vector{tType}(), Vector{savevalType}())
 end
 
 function Base.show(io::IO, saved_values::SavedValues)
     tType = eltype(saved_values.t)
     savevalType = eltype(saved_values.saveval)
-    print(io, "SavedValues{tType=", tType, ", savevalType=", savevalType, "}",
-        "\nt:\n", saved_values.t, "\nsaveval:\n", saved_values.saveval)
+    return print(
+        io, "SavedValues{tType=", tType, ", savevalType=", savevalType, "}",
+        "\nt:\n", saved_values.t, "\nsaveval:\n", saved_values.saveval
+    )
 end
 
 @recipe function plot(saved_values::SavedValues)
@@ -44,41 +71,47 @@ function (affect!::SavingAffect)(integrator, force_save = false)
     just_saved = false
     # see OrdinaryDiffEq.jl -> integrator_utils.jl, function savevalues!
     while !isempty(affect!.saveat) &&
-        integrator.tdir * first(affect!.saveat) <= integrator.tdir * integrator.t # Perform saveat
+            integrator.tdir * first(affect!.saveat) <= integrator.tdir * integrator.t # Perform saveat
         affect!.saveiter += 1
         curt = pop!(affect!.saveat) # current time
         if curt != integrator.t # If <t, interpolate
             if integrator isa SciMLBase.AbstractODEIntegrator
                 # Expand lazy dense for interpolation
-                DiffEqBase.addsteps!(integrator)
+                SciMLBase.addsteps!(integrator)
             end
-            if !DiffEqBase.isinplace(integrator.sol.prob)
+            if !SciMLBase.isinplace(integrator.sol.prob)
                 curu = integrator(curt)
             else
                 curu = first(get_tmp_cache(integrator))
                 integrator(curu, curt) # inplace since save_func allocates
             end
             copyat_or_push!(affect!.saved_values.t, affect!.saveiter, curt)
-            copyat_or_push!(affect!.saved_values.saveval, affect!.saveiter,
-                affect!.save_func(curu, curt, integrator), Val{false})
+            copyat_or_push!(
+                affect!.saved_values.saveval, affect!.saveiter,
+                affect!.save_func(curu, curt, integrator), Val{false}
+            )
         else # ==t, just save
             just_saved = true
             copyat_or_push!(affect!.saved_values.t, affect!.saveiter, integrator.t)
-            copyat_or_push!(affect!.saved_values.saveval, affect!.saveiter,
+            copyat_or_push!(
+                affect!.saved_values.saveval, affect!.saveiter,
                 affect!.save_func(integrator.u, integrator.t, integrator),
-                Val{false})
+                Val{false}
+            )
         end
     end
     if !just_saved &&
-       affect!.save_everystep || force_save ||
-       (affect!.save_end && integrator.t == integrator.sol.prob.tspan[end])
+            affect!.save_everystep || force_save ||
+            (affect!.save_end && integrator.t == integrator.sol.prob.tspan[end])
         affect!.saveiter += 1
         copyat_or_push!(affect!.saved_values.t, affect!.saveiter, integrator.t)
-        copyat_or_push!(affect!.saved_values.saveval, affect!.saveiter,
+        copyat_or_push!(
+            affect!.saved_values.saveval, affect!.saveiter,
             affect!.save_func(integrator.u, integrator.t, integrator),
-            Val{false})
+            Val{false}
+        )
     end
-    u_modified!(integrator, false)
+    return derivative_discontinuity!(integrator, false)
 end
 
 function saving_initialize(cb, u, t, integrator)
@@ -111,48 +144,67 @@ function saving_initialize(cb, u, t, integrator)
         cb.affect!.saveiter = 0
     end
     cb.affect!.save_start && cb.affect!(integrator)
-    u_modified!(integrator, false)
+    return derivative_discontinuity!(integrator, false)
 end
 
 """
-```julia
-SavingCallback(save_func, saved_values::SavedValues;
-    saveat = Vector{eltype(saved_values.t)}(),
-    save_everystep = isempty(saveat),
-    save_start = true,
-    tdir = 1)
-```
+    SavingCallback(
+            save_func, saved_values::SavedValues;
+            saveat = Vector{eltype(saved_values.t)}(),
+            save_everystep = isempty(saveat),
+            save_start = save_everystep || isempty(saveat) || saveat isa Number,
+            save_end = save_everystep || isempty(saveat) || saveat isa Number,
+            tdir = 1
+        ) -> DiscreteCallback
 
 The saving callback lets you define a function `save_func(u, t, integrator)` which
 returns quantities of interest that shall be saved.
 
-## Arguments
+# Arguments
 
-  - `save_func(u, t, integrator)` returns the quantities which shall be saved.
-    Note that this should allocate the output (not as a view to `u`).
-  - `saved_values::SavedValues` is the types that `save_func` will return, i.e.
-    `save_func(t, u, integrator)::savevalType`. It's specified via
-    `SavedValues(typeof(t),savevalType)`, i.e. give the type for time and the
-    type that `save_func` will output (or higher compatible type).
+  - `save_func`: function called as `save_func(u, t, integrator)`. It must return a value
+    compatible with `eltype(saved_values.saveval)` and must not return a view of `u`.
+  - `saved_values::SavedValues`: storage whose time and value element types match the
+    integration time and the output of `save_func`.
 
-## Keyword Arguments
+# Keywords
 
-  - `saveat` mimics `saveat` in `solve` from `solve`.
-  - `save_everystep` mimics `save_everystep` from `solve`.
-  - `save_start` mimics `save_start` from `solve`.
-  - `save_end` mimics `save_end` from `solve`.
-  - `tdir` should be `sign(tspan[end]-tspan[1])`. It defaults to `1` and should
-    be adapted if `tspan[1] > tspan[end]`.
+  - `saveat = Vector{eltype(saved_values.t)}()`: selected integration times, or a scalar
+    interval at which to evaluate `save_func` throughout the problem time span.
+  - `save_everystep::Bool = isempty(saveat)`: whether to save after every accepted step.
+  - `save_start::Bool = ...`: whether to save at the initial condition.
+  - `save_end::Bool = ...`: whether to save at the final time.
+  - `tdir = 1`: integration direction used to order `saveat`. Set this to
+    `sign(tspan[end] - tspan[1])` for reverse-time problems.
 
-The outputted values are saved into `saved_values`. Time points are found via
+The output values are saved into `saved_values`. Time points are found via
 `saved_values.t` and the values are `saved_values.saveval`.
+
+# Returns
+
+  - `DiscreteCallback`: a callback that evaluates `save_func` at the requested times and
+    appends the results to `saved_values`.
+
+# Examples
+
+```julia
+using DiffEqCallbacks, OrdinaryDiffEq
+
+prob = ODEProblem((u, p, t) -> -u, 1.0, (0.0, 1.0))
+saved_values = SavedValues(Float64, Float64)
+cb = SavingCallback((u, t, integrator) -> u^2, saved_values; saveat = 0.0:0.25:1.0)
+
+sol = solve(prob, Tsit5(); callback = cb)
+```
 """
-function SavingCallback(save_func, saved_values::SavedValues;
+function SavingCallback(
+        save_func, saved_values::SavedValues;
         saveat = Vector{eltype(saved_values.t)}(),
         save_everystep = isempty(saveat),
         save_start = save_everystep || isempty(saveat) || saveat isa Number,
         save_end = save_everystep || isempty(saveat) || saveat isa Number,
-        tdir = 1)
+        tdir = 1
+    )
     # saveat conversions, see OrdinaryDiffEq.jl -> integrators/type.jl
     if saveat isa Number
         # expand to range using tspan in saving_initialize
@@ -167,12 +219,16 @@ function SavingCallback(save_func, saved_values::SavedValues;
     else
         saveat_internal = BinaryMaxHeap(saveat_heap)
     end
-    affect! = SavingAffect(save_func, saved_values, saveat_internal, saveat_cache,
-        save_everystep, save_start, save_end, 0)
-    condition = (u, t, integrator) -> true
-    DiscreteCallback(condition, affect!;
+    affect! = SavingAffect(
+        save_func, saved_values, saveat_internal, saveat_cache,
+        save_everystep, save_start, save_end, 0
+    )
+    condition = true_condition
+    return DiscreteCallback(
+        condition, affect!;
         initialize = saving_initialize,
-        save_positions = (false, false))
+        save_positions = (false, false)
+    )
 end
 
 # Sometimes, `integ(t)` yields a scalar instead of a vector :(
@@ -207,10 +263,12 @@ function is_linear_enough!(caches, is_linear, t₀, t₁, u₀, u₁, integ, abs
     for u_idx in 1:length(u₀)
         is_linear[u_idx] = true
         for t_idx in 1:3
-            is_linear[u_idx] &= isapprox(y_linear[u_idx, t_idx],
+            is_linear[u_idx] &= isapprox(
+                y_linear[u_idx, t_idx],
                 y_interp[u_idx, t_idx];
                 atol = abstol,
-                rtol = reltol)
+                rtol = reltol
+            )
         end
     end
     # Find worst time index so that we split our period there
@@ -228,29 +286,35 @@ function is_linear_enough!(caches, is_linear, t₀, t₁, u₀, u₁, integ, abs
     return t_quartile(t_max_idx)
 end
 
-function linearize_period(t₀, t₁, u₀, u₁, integ, ilsc, caches, u_mask,
-        dtmin, interpolate_mask, abstol, reltol)
+function linearize_period(
+        t₀, t₁, u₀, u₁, integ, ilsc, caches, u_mask,
+        dtmin, interpolate_mask, abstol, reltol
+    )
     # Sanity check that we don't accidentally infinitely recurse
     if t₁ - t₀ < dtmin
-        @debug("Linearization failure",
-            t₁, t₀, string(u₀), string(u₁), string(u_mask), dtmin)
+        @debug(
+            "Linearization failure",
+            t₁, t₀, string(u₀), string(u₁), string(u_mask), dtmin
+        )
         throw(ArgumentError("Linearization failed, fell below linearization subdivision threshold"))
     end
 
-    with_cache(caches.u_masks) do is_linear
-        tᵦ = is_linear_enough!(caches,
+    return with_cache(caches.u_masks) do is_linear
+        tᵦ = is_linear_enough!(
+            caches,
             is_linear,
             t₀, t₁,
             u₀, u₁,
             integ,
-            abstol, reltol)
+            abstol, reltol
+        )
 
         # Rename `is_linear` to `is_nonlinear`, invert the meaning
         # and mask by `u_mask` (but re-use the memory)
         is_nonlinear = is_linear
         for u_idx in 1:length(is_linear)
             is_nonlinear[u_idx] = !is_linear[u_idx] & u_mask[u_idx] &
-                                  interpolate_mask[u_idx]
+                interpolate_mask[u_idx]
         end
 
         if any(is_nonlinear)
@@ -267,7 +331,8 @@ function linearize_period(t₀, t₁, u₀, u₁, integ, ilsc, caches, u_mask,
                     dtmin,
                     interpolate_mask,
                     abstol,
-                    reltol)
+                    reltol
+                )
 
                 # Recurse into the second half of the period as well, as we're not guaranteed that
                 # the second half is linear yet.   Also, use the full `u_mask` as we need to store
@@ -282,7 +347,8 @@ function linearize_period(t₀, t₁, u₀, u₁, integ, ilsc, caches, u_mask,
                     dtmin,
                     interpolate_mask,
                     abstol,
-                    reltol)
+                    reltol
+                )
             end
         else
             # If everyone is linear, store this period, according to our `u_mask`!
@@ -292,7 +358,7 @@ function linearize_period(t₀, t₁, u₀, u₁, integ, ilsc, caches, u_mask,
 end
 
 function store_u_block!(ilsc, integ, caches, t₁, u₁, u_mask)
-    with_cache(caches.us) do u
+    return with_cache(caches.us) do u
         caches.u_block[1, :] .= u₁
         for deriv_idx in 1:num_derivatives(ilsc)
             integ(u, t₁, Val{deriv_idx})
@@ -325,7 +391,7 @@ function with_cache(f::Function, cache::CachePool{T}) where {T}
     if length(cache.pool) < cache.write_idx
         push!(cache.pool, cache.alloc())
     end
-    try
+    return try
         f(cache.pool[cache.write_idx])
     finally
         cache.write_idx -= 1
@@ -333,43 +399,51 @@ function with_cache(f::Function, cache::CachePool{T}) where {T}
 end
 
 """
-    LinearizingSavingCallback(ils::IndependentlyLinearizedSolution)
-    LinearizingSavingCallback(ilss::Vector{IndependentlyLinearizedSolution})
+    LinearizingSavingCallback(
+            ils::IndependentlyLinearizedSolution; kwargs...
+        ) -> DiscreteCallback
 
-Provides a saving callback that inserts interpolation points into your signal such that
-a naive linear interpolation of the resultant saved values will be within `abstol`/`reltol`
-of the higher-order interpolation of your solution.  This essentially makes a time/space
-tradeoff, where more points in time are saved, costing more memory, but interpolation is
-incredibly cheap and downstream algorithm complexity is reduced by not needing to bother
-with multiple interpolation types.
+Return a saving callback that inserts interpolation points so that linear interpolation
+of the saved values is within `abstol`/`reltol` of the integrator interpolation.
 
 The algorithm internally checks 3 equidistant points between each time point to determine
 goodness of fit versus the linearly interpolated function; this should be sufficient for
 interpolations up to the 4th order, higher orders may need more points to ensure good
 fit.  This has not been implemented yet.
 
-This callback generator takes in an `IndependentlyLinearizedSolution` object to store
-output into.  An `IndependentlyLinearizedSolution` object itself controls how many
-derivatives (if any) to linearize along with the primal states themselves.
+# Arguments
 
-Example usage:
+  - `ils`: the [`IndependentlyLinearizedSolution`](@ref) storage object to fill.
+# Keywords
+
+  - `interpolate_mask::BitVector`: select the state indices for which the
+    integrator interpolant can be queried. False indices are linearly interpolated
+    from the solution time points without subdivision. By default, all indices are selected.
+  - `abstol = nothing`: absolute tolerance for comparing linearized and integrator
+    interpolation. Defaults to the integrator absolute tolerance.
+  - `reltol = nothing`: relative tolerance for comparing linearized and integrator
+    interpolation. Defaults to the integrator relative tolerance.
+
+# Returns
+
+  - `DiscreteCallback`: a callback that stores independently linearized output in `ils`.
+
+# Examples
 
 ```julia
-ils = IndependentlyLinearizedSolution(prob)
-solve(prob, solver; callback=LinearizingSavingCallback(ils))
-```
+using DiffEqCallbacks, OrdinaryDiffEq
 
-# Keyword Arguments
-- `interpolate_mask::BitVector`: a set of `u` indices for which the integrator
-  interpolant can be queried. Any false indices will be linearly-interpolated
-  based on the `sol.t` points instead (no subdivision).  This is useful for when
-  a solution needs to ignore certain indices due to badly-behaved interpolation.
+prob = ODEProblem((du, u, p, t) -> (du .= -u), [1.0, 2.0], (0.0, 1.0))
+ils = IndependentlyLinearizedSolution(prob)
+sol = solve(prob, Tsit5(); callback = LinearizingSavingCallback(ils))
+```
 """
-function LinearizingSavingCallback(ils::IndependentlyLinearizedSolution{T, S};
+function LinearizingSavingCallback(
+        ils::IndependentlyLinearizedSolution{T, S};
         interpolate_mask = BitVector(true for _ in 1:length(ils.ilsc.u_chunks)),
         abstol::Union{S, Nothing} = nothing,
         reltol::Union{S, Nothing} = nothing
-) where {T, S}
+    ) where {T, S}
     ilsc = ils.ilsc
     full_mask = BitVector(true for _ in 1:length(ilsc.u_chunks))
     # caches will be allocated in `initialize()`
@@ -407,10 +481,15 @@ function LinearizingSavingCallback(ils::IndependentlyLinearizedSolution{T, S};
                     )
                 end
             end
-            u_modified!(integ, false)
+            derivative_discontinuity!(integ, false)
         end,
         # In our `initialize`, we create some caches so we allocate less
-        initialize = (c, u, t, integ) -> begin
+        initialize = (
+            c,
+            u,
+            t,
+            integ,
+        ) -> begin
             u = as_array(u)
             num_us = length(ilsc.u_chunks)
 
@@ -430,9 +509,9 @@ function LinearizingSavingCallback(ils::IndependentlyLinearizedSolution{T, S};
                 slopes = Vector{S}(undef, num_us),
                 us = us,
                 u_block = Matrix{S}(undef, (num_derivatives(ilsc) + 1, num_us)),
-                u_masks = CachePool(BitVector, () -> BitVector(undef, num_us))
+                u_masks = CachePool(BitVector, () -> BitVector(undef, num_us)),
             )
-            u_modified!(integ, false)
+            derivative_discontinuity!(integ, false)
         end,
         # We need to finalize the ils and free our caches
         finalize = (c, u, t, integ) -> begin
@@ -440,7 +519,8 @@ function LinearizingSavingCallback(ils::IndependentlyLinearizedSolution{T, S};
             caches = nothing
         end,
         # Don't add tstops to the left and right.
-        save_positions = (false, false))
+        save_positions = (false, false)
+    )
 end
 
 export SavingCallback, SavedValues, LinearizingSavingCallback

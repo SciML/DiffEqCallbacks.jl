@@ -1,4 +1,5 @@
-using Test, OrdinaryDiffEq, DiffEqCallbacks
+using Test, OrdinaryDiffEqTsit5, DiffEqCallbacks
+using SciMLBase: EnsembleProblem, EnsembleThreads, remake, ReturnCode
 
 tmin = 0.1
 tmax = 5.2
@@ -15,10 +16,10 @@ for tmax_problem in [tmax; Inf]
     # tmax and thus integrate for too long (or even indefinitely).
 
     # Dynamics: two independent single integrators:
-    du = [0; 0]
-    u0 = [0.0; 0.0]
+    local du = [0; 0]
+    local u0 = [0.0; 0.0]
     dynamics = (u, p, t) -> eltype(u).(du)
-    prob = ODEProblem(dynamics, u0, (tmin, tmax_problem))
+    local prob = ODEProblem(dynamics, u0, (tmin, tmax_problem))
 
     # Callbacks periodically increase the input to the integrators:
     Δt1 = 0.5
@@ -35,8 +36,10 @@ for tmax_problem in [tmax; Inf]
     terminator = DiscreteCallback((u, t, integrator) -> t == tmax, terminate!)
 
     # Solve.
-    sol = solve(prob, Tsit5(); callback = CallbackSet(terminator, periodic1, periodic2),
-        tstops = [tmax])
+    local sol = solve(
+        prob, Tsit5(); callback = CallbackSet(terminator, periodic1, periodic2),
+        tstops = [tmax]
+    )
 
     # Ensure that initialize1 has been called
     @test periodic1_initialized[]
@@ -53,18 +56,18 @@ for tmax_problem in [tmax; Inf]
 
     # Make sure that the final state matches manual integration of the piecewise linear function
     foreach(Δts, sol.u[end], du) do Δt, u_i, du_i
-        @test u_i≈Δt * sum(1:(du_i - 1)) + rem(tmax - tmin, Δt) * du_i atol=1e-5
+        @test u_i ≈ Δt * sum(1:(du_i - 1)) + rem(tmax - tmin, Δt) * du_i atol = 1.0e-5
     end
 end
 
 function fff(du, u, p, t)
     du[1] = -u[1]
-    du[2] = 0
+    return du[2] = 0
 end
 
 u0 = [2.0, 0.0]
 function periodic(integrator)
-    integrator.u[2] = integrator.u[1]
+    return integrator.u[2] = integrator.u[1]
 end
 cb = PeriodicCallback(periodic, 0.1, initial_affect = true, save_positions = (true, true))
 tspan = (0.0, 10.0)
@@ -76,8 +79,10 @@ sol = solve(prob, Tsit5(), callback = cb)
 @test sol.u[end][1] != sol.u[end][2] # `final_affect = false` by default
 
 # Test that the callback is applied again when the simulation finished.
-cb = PeriodicCallback(periodic, 3.0, initial_affect = true, final_affect = true,
-    save_positions = (true, true))
+cb = PeriodicCallback(
+    periodic, 3.0, initial_affect = true, final_affect = true,
+    save_positions = (true, true)
+)
 sol = solve(prob, Tsit5(), callback = cb)
 @test sol.u[end][1] == sol.u[end][2]
 
@@ -85,8 +90,10 @@ sol = solve(prob, Tsit5(), callback = cb)
 periodic_terminate2 = integrator -> if integrator.t >= tmax
     terminate!(integrator)
 end
-cb = PeriodicCallback(periodic_terminate2, 0.1, initial_affect = true, final_affect = true,
-    save_positions = (true, true))
+cb = PeriodicCallback(
+    periodic_terminate2, 0.1, initial_affect = true, final_affect = true,
+    save_positions = (true, true)
+)
 sol = solve(prob, Tsit5(), callback = cb)
 @test sol.retcode == ReturnCode.Terminated
 @test sol.t[end] == tmax
@@ -98,15 +105,34 @@ prob = ODEProblem(fff, u0, tspan, p)
 sol = solve(prob, Tsit5(), callback = cb)
 @test sol.t[end] == tspan[2]
 
+# Rational Δt must fire periodically (DifferentialEquations.jl #878).
+# Exact `t == t0 + index*Δt` fails when t is Float64 and Δt is Rational.
+@testset "Rational PeriodicCallback period" begin
+    firings = Float64[]
+    cb_rat = PeriodicCallback(
+        integrator -> push!(firings, integrator.t), 1 // 10;
+        initial_affect = true
+    )
+    prob_rat = ODEProblem((du, u, p, t) -> (du[1] = -u[1]), [1.0], (0.0, 1.0))
+    sol_rat = solve(prob_rat, Tsit5(); callback = cb_rat)
+    @test sol_rat.retcode == ReturnCode.Success
+    # t = 0, 0.1, ..., 1.0 → 11 firings (initial + 10 periods; final tstop may or
+    # may not double-fire depending on tstop handling — require at least the
+    # interior grid).
+    @test length(firings) >= 10
+    @test firings[1] == 0.0
+    @test all(isapprox(firings[i], (i - 1) / 10; atol = 1.0e-12) for i in eachindex(firings) if firings[i] <= 1.0)
+end
+
 # Fix indexing repeats
 # https://github.com/SciML/ModelingToolkit.jl/issues/2528
 
 function lineardecay(du, u, p, t)
-    du[1] = -u[1]
+    return du[1] = -u[1]
 end
 
 function bumpaffect!(integ)
-    integ.u[1] += 10
+    return integ.u[1] += 10
 end
 
 cb = PeriodicCallback(bumpaffect!, 24.0)
@@ -132,11 +158,11 @@ approxin(needle, haystack) = any(isapprox(needle), haystack)
 
 function integ(du, u, p, t)
     du[1] = 1
-    du[2] = 0
+    return du[2] = 0
 end
 
 function nullaffect!(integ)
-    integ.u[2] += 1
+    return integ.u[2] += 1
 end
 
 cb = PeriodicCallback(nullaffect!, 1.0; phase = 0.1)
@@ -160,3 +186,39 @@ for t in 1.1:1:10
     @test approxin(t, sol.t) # Test that the integrator stopped at all expected points
 end
 sol.t[end] ≈ 10 # test that we did not step over end
+
+# Re-initialization resets the cache: re-using the same callback on a new
+# problem must start from a fresh index/t0, since `initialize_periodic`
+# allocates new Refs. Regression test for #99.
+@testset "PeriodicCallback re-initializes cache" begin
+    cb_reinit = PeriodicCallback(integ -> nothing, 0.5)
+    prob_reinit = ODEProblem((u, p, t) -> u, [1.0], (0.0, 2.0))
+    sol_a = solve(prob_reinit, Tsit5(), callback = cb_reinit)
+    sol_b = solve(prob_reinit, Tsit5(), callback = cb_reinit)
+    @test sol_a.t == sol_b.t
+end
+
+# Thread safety: because the cache lives in `task_local_storage`, a single
+# callback object shared across `EnsembleThreads` trajectories must not leak
+# state between Tasks. Regression test for #99.
+@testset "PeriodicCallback is EnsembleThreads-safe" begin
+    thread_dynamics = (du, u, p, t) -> (du[1] = 1; nothing)
+    prob_thread = ODEProblem(thread_dynamics, [0.0], (0.0, 10.0))
+    cb_thread = PeriodicCallback(integ -> nothing, 0.1)
+    ensemble = EnsembleProblem(
+        prob_thread,
+        prob_func = (prob, ctx_or_i, _...) -> begin
+            sim_id = ctx_or_i isa Integer ? ctx_or_i : ctx_or_i.sim_id
+            remake(prob; u0 = [Float64(sim_id)])
+        end
+    )
+    for _ in 1:10
+        sol_thread = solve(
+            ensemble, Tsit5(), EnsembleThreads();
+            trajectories = 16, callback = cb_thread
+        )
+        @test length(sol_thread.u) == 16
+        @test all(s -> s.retcode == ReturnCode.Success, sol_thread.u)
+        @test all(s -> s.t[end] == 10.0, sol_thread.u)
+    end
+end

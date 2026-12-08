@@ -26,10 +26,13 @@ the documentation, which contains the unreleased features.
 Here we solve the harmonic oscillator:
 
 ```julia
+using OrdinaryDiffEq
+
 u0 = ones(2)
 function f(du, u, p, t)
     du[1] = u[2]
     du[2] = -u[1]
+    return
 end
 prob = ODEProblem(f, u0, (0.0, 100.0))
 ```
@@ -40,14 +43,15 @@ to conserve the sum of squares:
 ```julia
 function g(resid, u, p, t)
     resid[1] = u[2]^2 + u[1]^2 - 2
-    resid[2] = 0
+    return
 end
 ```
 
-To build the callback, we just call
+To build the callback, we call
 
 ```julia
-cb = ManifoldProjection(g)
+using DiffEqCallbacks, ADTypes
+cb = ManifoldProjection(g, autodiff = AutoForwardDiff(), resid_prototype = zeros(1))
 ```
 
 Using this callback, the Runge-Kutta method `Vern7` conserves energy. Note that the
@@ -56,8 +60,9 @@ standard saving occurs after the step and before the callback, and thus we set
 save after the projection is applied.
 
 ```julia
+using Test
 sol = solve(prob, Vern7(), save_everystep = false, callback = cb)
-@test sol[end][1]^2 + sol[end][2]^2 ≈ 2
+@test sol.u[end][1]^2 + sol.u[end][2]^2 ≈ 2
 ```
 
 ![manifold_projection](https://user-images.githubusercontent.com/1814174/184501895-38f081b6-3d7a-434c-adca-63b6b36a315c.png)
