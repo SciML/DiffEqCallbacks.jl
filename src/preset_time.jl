@@ -80,7 +80,9 @@ end
             tstops, user_affect!; initialize = INITIALIZE_DEFAULT,
             filter_tstops = true, sort_inplace = false, kwargs...
         ) -> DiscreteCallback
-    PresetTimeCallback(user_affect!::Function, tstops; kwargs...) -> DiscreteCallback
+    PresetTimeCallback(
+            user_affect!::Function, tstops::Union{Number, AbstractVector}; kwargs...
+        ) -> DiscreteCallback
 
 Construct a callback that schedules `user_affect!` at the supplied integration-time stops.
 
@@ -94,6 +96,9 @@ Construct a callback that schedules `user_affect!` at the supplied integration-t
     `remake(prob; p = ...)` without rebuilding it. Vector inputs and vector results from
     the callable are sorted before use.
   - `user_affect!`: a function `user_affect!(integrator)` applied at each scheduled stop.
+    The function-first form accepts a number or vector `tstops` so that
+    `user_affect!` can be written as a `do` block; a callable `tstops` must use the
+    `tstops`-first form.
 
 # Keywords
 
@@ -164,8 +169,10 @@ function PresetTimeCallback(
     return DiscreteCallback(ptf, user_affect!; initialize = ptf, kwargs...)
 end
 
-function PresetTimeCallback(affect!::Function, ts; kwargs...)
-    PresetTimeCallback(ts, affect!; kwargs...)
+function PresetTimeCallback(
+        user_affect!::Function, tstops::Union{Number, AbstractVector}; kwargs...
+    )
+    return PresetTimeCallback(tstops, user_affect!; kwargs...)
 end
 
 export PresetTimeCallback
