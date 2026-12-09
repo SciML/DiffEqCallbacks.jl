@@ -180,6 +180,14 @@ returns quantities of interest that shall be saved.
 The output values are saved into `saved_values`. Time points are found via
 `saved_values.t` and the values are `saved_values.saveval`.
 
+When a `saveat` time falls between solver steps, the callback interpolates `u`
+at that time, but passes the live integrator at the step endpoint. If another
+callback changes `integrator.p`, a saving function that reads it can see the
+new parameter value even for a sample before the change. To sample the live
+parameters at the requested times, pass the same times as `saveat` to the callback
+and as `tstops` to `solve`. In a `CallbackSet`, put discrete parameter updates
+before the saving callback if samples at the event time should see the new value.
+
 # Returns
 
   - `DiscreteCallback`: a callback that evaluates `save_func` at the requested times and
@@ -195,6 +203,21 @@ saved_values = SavedValues(Float64, Float64)
 cb = SavingCallback((u, t, integrator) -> u^2, saved_values; saveat = 0.0:0.25:1.0)
 
 sol = solve(prob, Tsit5(); callback = cb)
+```
+
+To save a parameter changed by a discrete callback:
+
+```julia
+using DiffEqCallbacks, OrdinaryDiffEq
+
+prob = ODEProblem((u, p, t) -> p * u, 1.0, (0.0, 2.0), 0.0)
+times = [0.5, 1.0, 1.5]
+update = PresetTimeCallback([1.0], integrator -> (integrator.p = 1.0))
+saved_values = SavedValues(Float64, Float64)
+saving = SavingCallback((u, t, integrator) -> integrator.p, saved_values; saveat = times)
+
+sol = solve(prob, Tsit5(); callback = CallbackSet(update, saving), tstops = times)
+saved_values.saveval # [0.0, 1.0, 1.0]
 ```
 """
 function SavingCallback(
