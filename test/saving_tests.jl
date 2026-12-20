@@ -44,6 +44,20 @@ sol = solve(prob, Tsit5(), callback = cb)
     eachindex(saved_values.t)
 )
 
+@testset "Save live parameters at tstops" begin
+    prob = ODEProblem((u, p, t) -> p * u, 1.0, (0.0, 2.0), 0.0)
+    times = [0.5, 1.0, 1.5]
+    update = PresetTimeCallback([1.0], integrator -> (integrator.p = 1.0))
+    saved_values = SavedValues(Float64, Float64)
+    saving = SavingCallback((u, t, integrator) -> integrator.p, saved_values; saveat = times)
+    solve(
+        prob, Tsit5(); dt = 1.0, adaptive = false,
+        callback = CallbackSet(update, saving), tstops = times
+    )
+    @test saved_values.t == times
+    @test saved_values.saveval == [0.0, 1.0, 1.0]
+end
+
 # scalar saveat, scalar problem
 saved_values = SavedValues(Float64, Float64)
 saveat = range(prob.tspan[1], stop = prob.tspan[2], length = 50)
