@@ -7,7 +7,7 @@ integrated = IntegrandValuesSum(zeros(1))
 sol = solve(
     prob, Euler(),
     callback = IntegratingGKSumCallback(
-        (u, t, integrator) -> [1.0], integrated, Float64[0.0]
+        (u, t, integrator) -> [1.0], integrated, [0.0]
     ),
     dt = 0.1
 )
@@ -18,7 +18,7 @@ integrated = IntegrandValuesSum(zeros(1))
 sol = solve(
     prob, Euler(),
     callback = IntegratingGKSumCallback(
-        (u, t, integrator) -> [cos.(1000 * u[1])], integrated, Float64[0.0]
+        (u, t, integrator) -> [cos.(1000 * u[1])], integrated, [0.0]
     ),
     dt = 0.1
 )
@@ -224,7 +224,7 @@ integrated = IntegrandValuesSum(zeros(1))
 sol = solve(
     prob_oop, Euler(),
     callback = IntegratingGKSumCallback(
-        (out, u, t, integrator) -> (out[1] = u[1]; nothing), integrated, Float64[0.0];
+        (out, u, t, integrator) -> (out[1] = u[1]; nothing), integrated, [0.0];
         integrand_inplace = true
     ),
     dt = 0.1
