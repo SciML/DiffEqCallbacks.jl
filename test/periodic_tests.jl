@@ -187,10 +187,9 @@ for t in 1.1:1:10
 end
 sol.t[end] ≈ 10 # test that we did not step over end
 
-# Re-initialization resets the cache: re-using the same callback on a new
-# problem must start from a fresh index/t0, since `initialize_periodic`
-# allocates new Refs. Regression test for #99.
-@testset "PeriodicCallback re-initializes cache" begin
+# Re-using a callback on a new problem starts from a fresh index/t0.
+# Regression test for #99.
+@testset "PeriodicCallback re-initializes its state" begin
     cb_reinit = PeriodicCallback(integ -> nothing, 0.5)
     prob_reinit = ODEProblem((u, p, t) -> u, [1.0], (0.0, 2.0))
     sol_a = solve(prob_reinit, Tsit5(), callback = cb_reinit)
@@ -198,9 +197,9 @@ sol.t[end] ≈ 10 # test that we did not step over end
     @test sol_a.t == sol_b.t
 end
 
-# Thread safety: because the cache lives in `task_local_storage`, a single
+# Thread safety: each integrator gets its own callback state, so a single
 # callback object shared across `EnsembleThreads` trajectories must not leak
-# state between Tasks. Regression test for #99.
+# state between them. Regression test for #99.
 @testset "PeriodicCallback is EnsembleThreads-safe" begin
     thread_dynamics = (du, u, p, t) -> (du[1] = 1; nothing)
     prob_thread = ODEProblem(thread_dynamics, [0.0], (0.0, 10.0))
