@@ -8,7 +8,6 @@ downstream packages on them; use the documented callback constructors instead.
 DiffEqCallbacks.CachePool
 DiffEqCallbacks.IndependentlyLinearizedSolutionChunks
 DiffEqCallbacks.affect!
-DiffEqCallbacks.allocate_vjp
 DiffEqCallbacks.allocate_zeros
 DiffEqCallbacks.g_weights
 DiffEqCallbacks.gauss_points
@@ -18,11 +17,8 @@ DiffEqCallbacks.gk_weights
 DiffEqCallbacks.isaccepted
 DiffEqCallbacks.modify_u!
 DiffEqCallbacks.recursive_add!
-DiffEqCallbacks.recursive_adjoint
 DiffEqCallbacks.recursive_copy
-DiffEqCallbacks.recursive_copyto!
 DiffEqCallbacks.recursive_neg!
-DiffEqCallbacks.recursive_sub!
 DiffEqCallbacks.recursive_zero!
 DiffEqCallbacks.sample!
 DiffEqCallbacks.seek_forward
