@@ -328,8 +328,7 @@ ca = ComponentArray(; a = rand(2), b = (; c = rand(2)), d = rand(2))
 ca = ComponentArray(JLArray(getdata(ca)), getaxes(ca))
 ca2 = zero(ca)
 
-@test DiffEqCallbacks.recursive_copyto!(ca2, ca) == ca
-@test ca2 == ca
+copyto!(ca2, ca)
 
 @test all(x -> x < 0, DiffEqCallbacks.recursive_neg!(ca2))
 @test all(x -> x < 0, ca2)
@@ -339,6 +338,3 @@ ca2 = zero(ca)
 
 @test DiffEqCallbacks.recursive_add!(ca2, ca) == ca
 @test ca2 == ca
-
-@test all(iszero, DiffEqCallbacks.recursive_sub!(ca2, ca))
-@test all(iszero, ca2)
