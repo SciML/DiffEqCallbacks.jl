@@ -21,6 +21,30 @@ sol = solve(prob, Tsit5(), callback = cb)
 @test 0.5 ∈ sol.t
 @test p != startp
 
+# test do syntax
+p .= startp # reset startp
+cbdoo = PresetTimeCallback(0.5) do integrator
+    integrator.p .= rand(4, 4)
+end
+sol = solve(prob, Tsit5(), callback = cbdoo)
+@test 0.5 ∈ sol.t
+@test p != startp
+
+for (ts, expected) in ((0.5, [0.5]), ([0.75, 0.25], [0.25, 0.75]))
+    events = Float64[]
+    cb_do = PresetTimeCallback(ts) do integrator
+        push!(events, integrator.t)
+    end
+    solve(prob, Tsit5(), callback = cb_do)
+    @test events == expected
+end
+
+events = Float64[]
+cb_fn = PresetTimeCallback(integrator -> [0.5], integrator -> push!(events, integrator.t))
+@test cb_fn.condition.tstops isa Function
+solve(prob, Tsit5(), callback = cb_fn)
+@test events == [0.5]
+
 p = rand(4, 4)
 startp = copy(p)
 
