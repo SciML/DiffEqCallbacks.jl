@@ -7,7 +7,7 @@ integrated = IntegrandValues(Float64, Vector{Float64})
 sol = solve(
     prob, Euler(),
     callback = IntegratingGKCallback(
-        (u, t, integrator) -> [1.0], integrated, Float64[0.0]
+        (u, t, integrator) -> [1.0], integrated, [0.0]
     ),
     dt = 0.1
 )
@@ -18,7 +18,7 @@ integrated = IntegrandValues(Float64, Vector{Float64})
 sol = solve(
     prob, Euler(),
     callback = IntegratingGKCallback(
-        (u, t, integrator) -> [cos.(1000 * u[1])], integrated, Float64[0.0]
+        (u, t, integrator) -> [cos.(1000 * u[1])], integrated, [0.0]
     ),
     dt = 0.1
 )
