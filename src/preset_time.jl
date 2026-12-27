@@ -63,12 +63,17 @@ function (f::PresetTimeFunction)(c, u, t, integrator)
     if f.filter_tstops
         tdir = integrator.tdir
         tspan = integrator.sol.prob.tspan
-        _tstops = tstops[@. tdir * tspan[1] < tdir * tstops < tdir * tspan[2]]
+        t0 = tdir * tspan[1]
+        t1 = tdir * tspan[2]
+        for tstop in tstops
+            if t0 < tdir * tstop < t1
+                add_tstop!(integrator, tstop)
+            end
+        end
     else
-        _tstops = tstops
-    end
-    for tstop in _tstops
-        add_tstop!(integrator, tstop)
+        for tstop in tstops
+            add_tstop!(integrator, tstop)
+        end
     end
     return if insorted(t, tstops)
         f.user_affect!(integrator)
