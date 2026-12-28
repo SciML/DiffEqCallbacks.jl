@@ -56,24 +56,32 @@ end
     DiffEqArray(saved_values.t, saved_values.saveval)
 end
 
-mutable struct SavingAffect{SaveFunc, tType, savevalType, saveatType, saveatCacheType}
+mutable struct SavingAffect{SaveFunc, tType, savevalType, saveatType, Interval}
     save_func::SaveFunc
     saved_values::SavedValues{tType, savevalType}
     saveat::saveatType
-    saveat_cache::saveatCacheType
+    saveat_interval::Interval
     save_everystep::Bool
     save_start::Bool
     save_end::Bool
     saveiter::Int
+    saveat_index::Int
+    saveat_stride::Int
+end
+
+function saving_cursor(saveat, tdir)
+    descending = !isempty(saveat) && isless(last(saveat), first(saveat))
+    return (tdir < 0) != descending ? (length(saveat), -1) : (1, 1)
 end
 
 function (affect!::SavingAffect)(integrator, force_save = false)
     just_saved = false
     # see OrdinaryDiffEq.jl -> integrator_utils.jl, function savevalues!
-    while !isempty(affect!.saveat) &&
-            integrator.tdir * first(affect!.saveat) <= integrator.tdir * integrator.t # Perform saveat
+    while checkbounds(Bool, affect!.saveat, affect!.saveat_index)
+        curt = @inbounds affect!.saveat[affect!.saveat_index]
+        integrator.tdir * curt <= integrator.tdir * integrator.t || break
+        affect!.saveat_index += affect!.saveat_stride
         affect!.saveiter += 1
-        curt = pop!(affect!.saveat) # current time
         if curt != integrator.t # If <t, interpolate
             if integrator isa SciMLBase.AbstractODEIntegrator
                 # Expand lazy dense for interpolation
@@ -102,7 +110,8 @@ function (affect!::SavingAffect)(integrator, force_save = false)
     end
     if !just_saved &&
             affect!.save_everystep || force_save ||
-            (affect!.save_end && integrator.t == integrator.sol.prob.tspan[end])
+            (affect!.save_end && !(just_saved && affect!.saveat_interval isa Number) &&
+            integrator.t == integrator.sol.prob.tspan[end])
         affect!.saveiter += 1
         copyat_or_push!(affect!.saved_values.t, affect!.saveiter, integrator.t)
         copyat_or_push!(
@@ -115,35 +124,23 @@ function (affect!::SavingAffect)(integrator, force_save = false)
 end
 
 function saving_initialize(cb, u, t, integrator)
-    saveat_cache = cb.affect!.saveat_cache
-    if cb.affect!.saveiter != 0 || saveat_cache isa Number
-        tspan = integrator.sol.prob.tspan
-        saveat_cache = cb.affect!.saveat_cache
-        if saveat_cache isa Number
-            step = saveat_cache
-            t0, tf = tspan
-            if !cb.affect!.save_start
-                t0 += step
-            end
-            if !cb.affect!.save_end
-                tf -= step
-            end
-            saveat_vec = range(t0, tf; step)
-            # avoid saving end twice
-            if tspan[end] == last(saveat_vec)
-                cb.affect!.save_end = false
-            end
-        else
-            saveat_vec = saveat_cache
+    affect! = cb.affect!
+    interval = affect!.saveat_interval
+    tdir = integrator.tdir
+    if interval isa Number
+        step = tdir * interval < 0 ? -interval : interval
+        t0, tf = integrator.sol.prob.tspan
+        if !affect!.save_start
+            t0 += step
         end
-        if integrator.tdir > 0
-            cb.affect!.saveat = BinaryMinHeap(saveat_vec)
-        else
-            cb.affect!.saveat = BinaryMaxHeap(saveat_vec)
+        if !affect!.save_end
+            tf -= step
         end
-        cb.affect!.saveiter = 0
+        affect!.saveat = collect(range(t0, tf; step))
     end
-    cb.affect!.save_start && cb.affect!(integrator)
+    affect!.saveiter = 0
+    affect!.saveat_index, affect!.saveat_stride = saving_cursor(affect!.saveat, tdir)
+    affect!.save_start && affect!(integrator)
     return derivative_discontinuity!(integrator, false)
 end
 
@@ -228,23 +225,18 @@ function SavingCallback(
         save_end = save_everystep || isempty(saveat) || saveat isa Number,
         tdir = 1
     )
-    # saveat conversions, see OrdinaryDiffEq.jl -> integrators/type.jl
-    if saveat isa Number
-        # expand to range using tspan in saving_initialize
-        saveat_cache = saveat
-        saveat_heap = fill(saveat, 0)
+    saveat_internal = if saveat isa Number
+        fill(saveat, 0)
+    elseif saveat isa AbstractRange
+        saveat
     else
-        saveat_heap = saveat_cache = collect(saveat)
+        sort!(collect(saveat))
     end
-
-    if tdir > 0
-        saveat_internal = BinaryMinHeap(saveat_heap)
-    else
-        saveat_internal = BinaryMaxHeap(saveat_heap)
-    end
+    saveat_interval = saveat isa Number ? saveat : nothing
+    saveat_index, saveat_stride = saving_cursor(saveat_internal, tdir)
     affect! = SavingAffect(
-        save_func, saved_values, saveat_internal, saveat_cache,
-        save_everystep, save_start, save_end, 0
+        save_func, saved_values, saveat_internal, saveat_interval,
+        save_everystep, save_start, save_end, 0, saveat_index, saveat_stride
     )
     condition = true_condition
     return DiscreteCallback(
