@@ -1,4 +1,6 @@
 using OrdinaryDiffEqTsit5, DiffEqCallbacks, ForwardDiff, Test
+import DiffEqBase
+import OrdinaryDiffEqTsit5: add_tstop!
 
 function some_dynamics(u, p, t)
     du = zeros(length(u))
@@ -148,3 +150,51 @@ function preset_fd_solve(pval)
 end
 @test preset_fd_solve(0.4) ≈ exp(-1) + exp(-0.6) atol = 1.0e-8
 @test ForwardDiff.derivative(preset_fd_solve, 0.4) ≈ exp(-0.6) atol = 1.0e-6
+
+mutable struct PresetStopSink{S}
+    tstops::Vector{Float64}
+    tdir::Float64
+    sol::S
+    limit::Int
+end
+
+function add_tstop!(sink::PresetStopSink, t)
+    length(sink.tstops) < sink.limit || error("too many registered stops")
+    push!(sink.tstops, t)
+    return nothing
+end
+
+preset_sink(stops, limit) =
+    PresetStopSink(sizehint!(stops, limit), 1.0, (prob = (tspan = (0.0, 1.0),),), limit)
+
+@testset "Aliased preset stops" begin
+    prob = ODEProblem((u, p, t) -> zero(u), 1.0, (0.0, 1.0))
+    source = i -> view(DiffEqBase.get_tstops_array(i), :)
+    cb = PresetTimeCallback(source, identity; sort_inplace = true)
+    integ = init(prob, Tsit5(); tstops = [0.25, 0.75], callback = cb)
+    @test sort(DiffEqBase.get_tstops_array(integ)) == [0.25, 0.25, 0.75, 0.75, 1.0]
+
+    sink = preset_sink([0.25, 0.75], 4)
+    cb = PresetTimeCallback(
+        i -> i.tstops, identity; sort_inplace = true,
+        initialize = (c, u, t, i) -> nothing
+    )
+    cb.initialize(cb, 1.0, 0.0, sink)
+    @test sink.tstops == [0.25, 0.75, 0.25, 0.75]
+end
+
+function check_preset_initializer_allocations()
+    sink = preset_sink(Float64[], 2)
+    cb = PresetTimeCallback(
+        [-0.25, 0.0, 0.25, 0.75, 1.0, 1.25], identity;
+        initialize = (c, u, t, i) -> nothing
+    )
+    cb.initialize(cb, 1.0, 0.0, sink)
+    empty!(sink.tstops)
+    @test (@allocated cb.initialize(cb, 1.0, 0.0, sink)) == 0
+    return @test sink.tstops == [0.25, 0.75]
+end
+
+@testset "Preset initializer allocations" begin
+    check_preset_initializer_allocations()
+end

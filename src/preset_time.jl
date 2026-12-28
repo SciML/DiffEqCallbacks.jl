@@ -65,9 +65,17 @@ function (f::PresetTimeFunction)(c, u, t, integrator)
         tspan = integrator.sol.prob.tspan
         t0 = tdir * tspan[1]
         t1 = tdir * tspan[2]
-        for tstop in tstops
-            if t0 < tdir * tstop < t1
+        if f.sort_inplace
+            # Registering a stop can mutate the array returned by a callable.
+            filtered_tstops = filter(tstop -> t0 < tdir * tstop < t1, tstops)
+            for tstop in filtered_tstops
                 add_tstop!(integrator, tstop)
+            end
+        else
+            for tstop in tstops
+                if t0 < tdir * tstop < t1
+                    add_tstop!(integrator, tstop)
+                end
             end
         end
     else
