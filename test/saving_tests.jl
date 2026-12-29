@@ -1,5 +1,6 @@
 using Test, OrdinaryDiffEqBDF, OrdinaryDiffEqTsit5, OrdinaryDiffEqRosenbrock,
     DiffEqCallbacks, LinearAlgebra
+using OrdinaryDiffEqLowOrderRK: Euler
 using OrdinaryDiffEqNonlinearSolve
 using ADTypes
 import LinearAlgebra: norm
@@ -43,6 +44,61 @@ sol = solve(prob, Tsit5(), callback = cb)
     idx -> abs(sol(saveat[idx]) - saved_values.saveval[idx]) < 8.0e-15,
     eachindex(saved_values.t)
 )
+
+@testset "SavingCallback reuses schedules in either direction" begin
+    save_func(u, t, integrator) = (u, t)
+    for (schedule, expected) in (
+            ([0.75, 0.25, 0.5, 0.25], [0.25, 0.25, 0.5, 0.75]),
+            (0.75:-0.25:0.25, [0.25, 0.5, 0.75]),
+            (0.25, [0.0, 0.25, 0.5, 0.75, 1.0]),
+        )
+        saved = SavedValues(Float64, Tuple{Float64, Float64})
+        cb = SavingCallback(save_func, saved; saveat = schedule)
+        for tspan in ((0.0, 1.0), (1.0, 0.0), (0.0, 1.0))
+            prob = ODEProblem((u, p, t) -> 0.0, 2.0, tspan)
+            solve(prob, Tsit5(); callback = cb, adaptive = false, dt = 0.25)
+            times = tspan[1] < tspan[2] ? expected : reverse(expected)
+            @test saved.t == times
+            @test saved.saveval == [(2.0, t) for t in times]
+        end
+    end
+
+    saved = SavedValues(Float64, Tuple{Float64, Float64})
+    cb = SavingCallback(save_func, saved; saveat = 0.25)
+    for endpoint in (1.0, 0.875)
+        prob = ODEProblem((u, p, t) -> 0.0, 2.0, (0.0, endpoint))
+        solve(prob, Tsit5(); callback = cb)
+        times = [0.0, 0.25, 0.5, 0.75, endpoint]
+        @test saved.t == times
+        @test saved.saveval == [(2.0, t) for t in times]
+    end
+end
+
+@testset "SavingCallback with offset-indexed saveat" begin
+    for (tspan, times, values) in (
+            ((0.0, 5.0), [2.0, 3.0, 4.0], [5.0, 7.0, 9.0]),
+            ((5.0, 0.0), [4.0, 3.0, 2.0], [-1.0, -3.0, -5.0]),
+        )
+        prob = ODEProblem((u, p, t) -> 2.0, 1.0, tspan)
+        saved = SavedValues(Float64, Float64)
+        cb = SavingCallback((u, t, integrator) -> u, saved; saveat = Base.IdentityUnitRange(2:4))
+        solve(prob, Euler(); callback = cb, dt = 1.0, adaptive = false)
+        @test saved.t == times
+        @test saved.saveval == values
+    end
+end
+
+@testset "SavingCallback owns a copy of a vector schedule" begin
+    times = [4.0, 2.0, 3.0]
+    saved = SavedValues(Float64, Float64)
+    cb = SavingCallback((u, t, integrator) -> u, saved; saveat = times)
+    @test times == [4.0, 2.0, 3.0]
+    fill!(times, 1.0)
+    prob = ODEProblem((u, p, t) -> 2.0, 1.0, (0.0, 5.0))
+    solve(prob, Euler(); callback = cb, dt = 1.0, adaptive = false)
+    @test saved.t == [2.0, 3.0, 4.0]
+    @test saved.saveval == [5.0, 7.0, 9.0]
+end
 
 @testset "Save live parameters at tstops" begin
     prob = ODEProblem((u, p, t) -> p * u, 1.0, (0.0, 2.0), 0.0)
