@@ -110,8 +110,10 @@ function (affect!::SavingAffect)(integrator, force_save = false)
     end
     if !just_saved &&
             affect!.save_everystep || force_save ||
-            (affect!.save_end && !(just_saved && affect!.saveat_interval isa Number) &&
-            integrator.t == integrator.sol.prob.tspan[end])
+            (
+            affect!.save_end && !(just_saved && affect!.saveat_interval isa Number) &&
+                integrator.t == integrator.sol.prob.tspan[end]
+        )
         affect!.saveiter += 1
         copyat_or_push!(affect!.saved_values.t, affect!.saveiter, integrator.t)
         copyat_or_push!(
