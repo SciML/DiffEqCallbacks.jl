@@ -71,7 +71,7 @@ end
 
 function saving_cursor(saveat, tdir)
     descending = !isempty(saveat) && isless(last(saveat), first(saveat))
-    return (tdir < 0) != descending ? (length(saveat), -1) : (1, 1)
+    return (tdir < 0) != descending ? (lastindex(saveat), -1) : (firstindex(saveat), 1)
 end
 
 function (affect!::SavingAffect)(integrator, force_save = false)
@@ -173,8 +173,8 @@ returns quantities of interest that shall be saved.
   - `save_everystep::Bool = isempty(saveat)`: whether to save after every accepted step.
   - `save_start::Bool = ...`: whether to save at the initial condition.
   - `save_end::Bool = ...`: whether to save at the final time.
-  - `tdir = 1`: integration direction used to order `saveat`. Set this to
-    `sign(tspan[end] - tspan[1])` for reverse-time problems.
+  - `tdir = 1`: initial cursor direction before callback initialization. On initialization,
+    the cursor uses the integrator's direction.
 
 The output values are saved into `saved_values`. Time points are found via
 `saved_values.t` and the values are `saved_values.saveval`.

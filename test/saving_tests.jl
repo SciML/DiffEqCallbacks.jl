@@ -1,5 +1,6 @@
 using Test, OrdinaryDiffEqBDF, OrdinaryDiffEqTsit5, OrdinaryDiffEqRosenbrock,
     DiffEqCallbacks, LinearAlgebra
+using OrdinaryDiffEqLowOrderRK: Euler
 using OrdinaryDiffEqNonlinearSolve
 using ADTypes
 import LinearAlgebra: norm
@@ -71,6 +72,32 @@ sol = solve(prob, Tsit5(), callback = cb)
         @test saved.t == times
         @test saved.saveval == [(2.0, t) for t in times]
     end
+end
+
+@testset "SavingCallback with offset-indexed saveat" begin
+    for (tspan, times, values) in (
+            ((0.0, 5.0), [2.0, 3.0, 4.0], [5.0, 7.0, 9.0]),
+            ((5.0, 0.0), [4.0, 3.0, 2.0], [-1.0, -3.0, -5.0]),
+        )
+        prob = ODEProblem((u, p, t) -> 2.0, 1.0, tspan)
+        saved = SavedValues(Float64, Float64)
+        cb = SavingCallback((u, t, integrator) -> u, saved; saveat = Base.IdentityUnitRange(2:4))
+        solve(prob, Euler(); callback = cb, dt = 1.0, adaptive = false)
+        @test saved.t == times
+        @test saved.saveval == values
+    end
+end
+
+@testset "SavingCallback owns a copy of a vector schedule" begin
+    times = [4.0, 2.0, 3.0]
+    saved = SavedValues(Float64, Float64)
+    cb = SavingCallback((u, t, integrator) -> u, saved; saveat = times)
+    @test times == [4.0, 2.0, 3.0]
+    fill!(times, 1.0)
+    prob = ODEProblem((u, p, t) -> 2.0, 1.0, (0.0, 5.0))
+    solve(prob, Euler(); callback = cb, dt = 1.0, adaptive = false)
+    @test saved.t == [2.0, 3.0, 4.0]
+    @test saved.saveval == [5.0, 7.0, 9.0]
 end
 
 @testset "Save live parameters at tstops" begin
