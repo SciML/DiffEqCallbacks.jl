@@ -163,6 +163,40 @@ sol = solve(prob, Vern7(), callback = cb_false)
 sol = solve(prob, Vern7(), callback = cb_t_false)
 @test sol.u[end][1]^2 + sol.u[end][2]^2 ≈ 2
 
+# In place, `integrator.u` is the array the callback was initialized with, so the first
+# projection must not reuse the Jacobian from initialization. The radial drift leaves the
+# circle but not the angle, so projecting along the current normal gives (cos(t), -sin(t)).
+@testset "In-place first projection, nlsolve = $(nameof(typeof(nlsolve)))" for nlsolve in (
+        missing, NewtonRaphson(),
+    )
+    circle!(resid, u, p) = (resid[1] = u[1]^2 + u[2]^2 - 1; nothing)
+    circle_jacobian!(J, u, p) = (J[1, 1] = 2u[1]; J[1, 2] = 2u[2]; nothing)
+    function drifting_oscillator!(du, u, p, t)
+        du[1] = u[2] + 0.1 * u[1]
+        du[2] = -u[1] + 0.1 * u[2]
+        return nothing
+    end
+    prob = ODEProblem(drifting_oscillator!, [1.0, 0.0], (0.0, 10.0))
+
+    for jacobian_kwargs in (
+            (; manifold_jacobian = circle_jacobian!), (; autodiff = AutoForwardDiff()),
+        )
+        cb = ManifoldProjection(
+            circle!; nlsolve, resid_prototype = zeros(1), jacobian_kwargs...
+        )
+        # Without `save_everystep = false` the unprojected steps are saved as well
+        sol = solve(
+            prob, Vern7(); callback = cb, reltol = 1.0e-8, abstol = 1.0e-8,
+            save_everystep = false
+        )
+
+        @test SciMLBase.successful_retcode(sol)
+        @test maximum(
+            maximum(abs, u - [cos(t), -sin(t)]) for (u, t) in zip(sol.u, sol.t)
+        ) < 1.0e-6
+    end
+end
+
 let
     rot!(du, u, p, t) = (du[1] = -u[2]; du[2] = u[1]; nothing)
     unit_circle(resid, u, p, t) = (resid[1] = u[1]^2 + u[2]^2 - 1; nothing)

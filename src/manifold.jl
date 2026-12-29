@@ -230,7 +230,6 @@ end
     gu_cache
     nlcache
 
-    first_call::Bool
     J
     manifold_jacobian
     autodiff
@@ -240,13 +239,10 @@ end
 function SciMLBase.reinit!(
         cache::NonlinearSolveManifoldProjectionCache{iip}, u; p = cache.p
     ) where {iip}
-    if !cache.first_call || (cache.ũ !== u || cache.p !== p)
-        compute_manifold_jacobian!(
-            cache.J, cache.manifold_jacobian, cache.autodiff,
-            Val(iip), cache.manifold, cache.gu_cache, u, p, cache.di_extras
-        )
-    end
-    cache.first_call = false
+    compute_manifold_jacobian!(
+        cache.J, cache.manifold_jacobian, cache.autodiff,
+        Val(iip), cache.manifold, cache.gu_cache, u, p, cache.di_extras
+    )
     cache.ũ = u
     cache.p = p
 
@@ -309,7 +305,7 @@ function init_manifold_projection_nonlinear_problem(
     nlcache = SciMLBase.init(nlprob, alg; kwargs...)
 
     return NonlinearSolveManifoldProjectionCache{iip}(
-        manifold, p, λ, z, ũ, gu, nlcache, true, J, manifold_jacobian, autodiff, di_extras
+        manifold, p, λ, z, ũ, gu, nlcache, J, manifold_jacobian, autodiff, di_extras
     )
 end
 
@@ -334,7 +330,6 @@ end
     λ_cache
     gu_cache
 
-    first_call::Bool
     J
     JJᵀ
     manifold_jacobian
@@ -345,15 +340,12 @@ end
 function SciMLBase.reinit!(
         cache::SingleFactorizeManifoldProjectionCache{iip}, u; p = cache.p
     ) where {iip}
-    if !cache.first_call || (cache.ũ !== u || cache.p !== p)
-        compute_manifold_jacobian!(
-            cache.J, cache.manifold_jacobian, cache.autodiff,
-            Val(iip), cache.manifold, cache.gu_cache, u, p, cache.di_extras
-        )
-        mul!(cache.JJᵀ, cache.J, cache.J')
-        cache.JJᵀfact = safe_factorize!(cache.JJᵀ)
-    end
-    cache.first_call = false
+    compute_manifold_jacobian!(
+        cache.J, cache.manifold_jacobian, cache.autodiff,
+        Val(iip), cache.manifold, cache.gu_cache, u, p, cache.di_extras
+    )
+    mul!(cache.JJᵀ, cache.J, cache.J')
+    cache.JJᵀfact = safe_factorize!(cache.JJᵀ)
     cache.ũ = u
     return cache.p = p
 end
@@ -390,7 +382,7 @@ function init_manifold_projection(
 
     return SingleFactorizeManifoldProjectionCache{iip}(
         manifold, p, abstol, maxiters, ũ, JJᵀfact, similar(ũ), λ, gu,
-        true, J, JJᵀ, manifold_jacobian, autodiff, di_extras
+        J, JJᵀ, manifold_jacobian, autodiff, di_extras
     )
 end
 
