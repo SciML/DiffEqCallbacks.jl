@@ -123,7 +123,12 @@ const _PeriodicCache{T} = NamedTuple{(:t0, :index), Tuple{Base.RefValue{T}, Base
 end
 
 function (S::PeriodicCallbackAffect)(integrator)
-    add_next_tstop!(integrator, S)
+    # A solve takes no further step after any other return code (`Success` is set while it
+    # runs), and `terminate!` may have emptied the stops that `get_tstops_max` reads.
+    retcode = integrator.sol.retcode
+    if retcode == ReturnCode.Default || retcode == ReturnCode.Success
+        add_next_tstop!(integrator, S)
+    end
 
     return S.affect!(integrator)
 end
@@ -142,12 +147,7 @@ function add_next_tstop!(integrator, S::PeriodicCallbackAffect)
     =#
     tdir_tnew = integrator.tdir * tnew
     cache.index[] += 1
-    # `terminate!` from an earlier callback can empty the stops, and `get_tstops_max` throws
-    # on an empty list. Some integrators (`SSAStepper`) are empty in a normal solve, and
-    # some do not define `get_tstops_array`, so check the return code first.
-    terminated = integrator.sol.retcode != ReturnCode.Default &&
-        isempty(get_tstops_array(integrator))
-    return if !terminated && tdir_tnew < get_tstops_max(integrator)
+    return if tdir_tnew < get_tstops_max(integrator)
         add_tstop!(integrator, tnew)
     end
 end
@@ -251,11 +251,9 @@ function PeriodicCallback(
         end
         cache.t0[] = convert(typeof(Δt), t + phase)
         cache.index[] = iszero(phase) ? 0 : -1
-        return if initial_affect
-            affect!(integrator)
-        else
-            add_next_tstop!(integrator, affect!)
-        end
+        # No return code check here: `reinit!` can get here with the previous solve's code
+        add_next_tstop!(integrator, affect!)
+        return initial_affect && f(integrator)
     end
 
     return DiscreteCallback(condition, affect!; initialize = initialize_periodic, kwargs...)

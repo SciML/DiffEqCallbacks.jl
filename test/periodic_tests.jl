@@ -108,9 +108,16 @@ sol = solve(prob, Tsit5(), callback = cb)
     stop = DiscreteCallback((u, t, integrator) -> t == 4.0, terminate!)
     callback = order == "terminator first" ? CallbackSet(stop, tick) :
         CallbackSet(tick, stop)
-    sol = solve(ODEProblem((u, p, t) -> -u, 1.0, (0.0, 10.0)), Tsit5(); callback)
+    integrator = init(ODEProblem((u, p, t) -> -u, 1.0, (0.0, 10.0)), Tsit5(); callback)
+    sol = solve!(integrator)
     @test sol.retcode == ReturnCode.Terminated
     @test sol.t[end] == 4.0
+    @test ticks == [1.0, 2.0, 3.0, 4.0]
+
+    # ticks are scheduled again after `reinit!`
+    empty!(ticks)
+    reinit!(integrator)
+    solve!(integrator)
     @test ticks == [1.0, 2.0, 3.0, 4.0]
 end
 
@@ -124,11 +131,20 @@ end
 DiffEqBase.get_tstops_max(integrator::MaxOnlyIntegrator) = maximum(integrator.tstops)
 SciMLBase.add_tstop!(integrator::MaxOnlyIntegrator, t) = push!(integrator.tstops, t)
 
-@testset "PeriodicCallback without get_tstops_array" begin
-    integrator = MaxOnlyIntegrator(0.0, 1.0, (; retcode = ReturnCode.Default), [10.0])
-    cb = PeriodicCallback(integrator -> nothing, 1.0; initialize = (args...) -> nothing)
+# `Success` is the code during a running solve. `initialize` can see the code of a previous
+# solve, so it schedules whatever the code is.
+@testset "PeriodicCallback without get_tstops_array, $retcode" for retcode in
+    (ReturnCode.Default, ReturnCode.Success, ReturnCode.Terminated)
+
+    count = Ref(0)
+    cb = PeriodicCallback(integrator -> count[] += 1, 1.0; initialize = (args...) -> nothing)
+    integrator = MaxOnlyIntegrator(0.0, 1.0, (; retcode), [10.0])
     cb.initialize(cb, 0.0, 0.0, integrator)
     @test integrator.tstops == [10.0, 1.0]
+    cb.affect!(integrator)
+    @test count[] == 1
+    # no further step follows `Terminated`, so there is nothing to schedule
+    retcode == ReturnCode.Terminated || @test integrator.tstops == [10.0, 1.0, 2.0]
 end
 
 # Test that `Δt > tspan[2]` does not extend the simulation beyond `tspan[2]`
