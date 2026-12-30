@@ -1,5 +1,6 @@
 using Test, OrdinaryDiffEqTsit5, DiffEqCallbacks
 using SciMLBase: EnsembleProblem, EnsembleThreads, remake, ReturnCode
+import DiffEqBase, SciMLBase
 
 tmin = 0.1
 tmax = 5.2
@@ -111,6 +112,23 @@ sol = solve(prob, Tsit5(), callback = cb)
     @test sol.retcode == ReturnCode.Terminated
     @test sol.t[end] == 4.0
     @test ticks == [1.0, 2.0, 3.0, 4.0]
+end
+
+# An integrator need not define `get_tstops_array` to have its ticks scheduled
+struct MaxOnlyIntegrator{S} <: SciMLBase.DEIntegrator{Nothing, false, Float64, Float64}
+    t::Float64
+    tdir::Float64
+    sol::S
+    tstops::Vector{Float64}
+end
+DiffEqBase.get_tstops_max(integrator::MaxOnlyIntegrator) = maximum(integrator.tstops)
+SciMLBase.add_tstop!(integrator::MaxOnlyIntegrator, t) = push!(integrator.tstops, t)
+
+@testset "PeriodicCallback without get_tstops_array" begin
+    integrator = MaxOnlyIntegrator(0.0, 1.0, (; retcode = ReturnCode.Default), [10.0])
+    cb = PeriodicCallback(integrator -> nothing, 1.0; initialize = (args...) -> nothing)
+    cb.initialize(cb, 0.0, 0.0, integrator)
+    @test integrator.tstops == [10.0, 1.0]
 end
 
 # Test that `Δt > tspan[2]` does not extend the simulation beyond `tspan[2]`
