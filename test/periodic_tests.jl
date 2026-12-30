@@ -113,6 +113,15 @@ sol = solve(prob, Tsit5(), callback = cb)
     @test ticks == [1.0, 2.0, 3.0, 4.0]
 end
 
+# The last stored stop is not always the latest one: at the first tick the heap holds the
+# user stop at 1.5 in last place while the final time is still pending.
+@testset "PeriodicCallback when the last stored stop precedes the next tick" begin
+    ticks = Float64[]
+    cb = PeriodicCallback(integrator -> push!(ticks, integrator.t), 1.0)
+    solve(ODEProblem((u, p, t) -> -u, 1.0, (0.0, 10.0)), Tsit5(); callback = cb, tstops = [1.5])
+    @test ticks == 1:9
+end
+
 # Test that `Δt > tspan[2]` does not extend the simulation beyond `tspan[2]`
 # when `initial_affect = false`.
 cb = PeriodicCallback(periodic, 11.0, initial_affect = false)
