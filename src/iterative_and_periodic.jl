@@ -123,12 +123,7 @@ const _PeriodicCache{T} = NamedTuple{(:t0, :index), Tuple{Base.RefValue{T}, Base
 end
 
 function (S::PeriodicCallbackAffect)(integrator)
-    # A solve takes no further step after any other return code (`Success` is set while it
-    # runs), and `terminate!` may have emptied the stops that `get_tstops_max` reads.
-    retcode = integrator.sol.retcode
-    if retcode == ReturnCode.Default || retcode == ReturnCode.Success
-        add_next_tstop!(integrator, S)
-    end
+    add_next_tstop!(integrator, S)
 
     return S.affect!(integrator)
 end
@@ -147,7 +142,17 @@ function add_next_tstop!(integrator, S::PeriodicCallbackAffect)
     =#
     tdir_tnew = integrator.tdir * tnew
     cache.index[] += 1
-    return if tdir_tnew < get_tstops_max(integrator)
+    tstops_max = try
+        get_tstops_max(integrator)
+    catch err
+        # `terminate!` empties the stops of some integrators, which then have no maximum.
+        # That is a `MethodError` up to Julia 1.11 and an `ArgumentError` afterwards.
+        err isa Union{ArgumentError, MethodError} &&
+            occursin("over an empty collection", sprint(showerror, err)) &&
+            integrator.sol.retcode != ReturnCode.Default || rethrow()
+        return nothing
+    end
+    return if tdir_tnew < tstops_max
         add_tstop!(integrator, tnew)
     end
 end
@@ -251,9 +256,11 @@ function PeriodicCallback(
         end
         cache.t0[] = convert(typeof(Δt), t + phase)
         cache.index[] = iszero(phase) ? 0 : -1
-        # No return code check here: `reinit!` can get here with the previous solve's code
-        add_next_tstop!(integrator, affect!)
-        return initial_affect && f(integrator)
+        return if initial_affect
+            affect!(integrator)
+        else
+            add_next_tstop!(integrator, affect!)
+        end
     end
 
     return DiscreteCallback(condition, affect!; initialize = initialize_periodic, kwargs...)
