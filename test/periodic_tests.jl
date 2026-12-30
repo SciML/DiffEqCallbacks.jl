@@ -98,6 +98,21 @@ sol = solve(prob, Tsit5(), callback = cb)
 @test sol.retcode == ReturnCode.Terminated
 @test sol.t[end] == tmax
 
+# `terminate!` from another callback exactly on a tick, in either `CallbackSet` order
+@testset "terminate! on a PeriodicCallback tick, $order" for order in
+    ("terminator first", "periodic first")
+
+    ticks = Float64[]
+    tick = PeriodicCallback(integrator -> push!(ticks, integrator.t), 1.0)
+    stop = DiscreteCallback((u, t, integrator) -> t == 4.0, terminate!)
+    callback = order == "terminator first" ? CallbackSet(stop, tick) :
+        CallbackSet(tick, stop)
+    sol = solve(ODEProblem((u, p, t) -> -u, 1.0, (0.0, 10.0)), Tsit5(); callback)
+    @test sol.retcode == ReturnCode.Terminated
+    @test sol.t[end] == 4.0
+    @test ticks == [1.0, 2.0, 3.0, 4.0]
+end
+
 # Test that `Δt > tspan[2]` does not extend the simulation beyond `tspan[2]`
 # when `initial_affect = false`.
 cb = PeriodicCallback(periodic, 11.0, initial_affect = false)
