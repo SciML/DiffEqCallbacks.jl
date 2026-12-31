@@ -18,15 +18,9 @@ function allDerivPass(integrator, abstol, reltol, min_t)
         if SciMLBase.isinplace(integrator.sol.prob)
             testval = first(get_tmp_cache(integrator))
             SciMLBase.get_du!(testval, integrator)
-            if integrator.sol.prob isa SciMLBase.DiscreteProblem
-                @. testval = testval - integrator.u
-            end
             testval
         else
             testval = get_du(integrator)
-            if integrator.sol.prob isa SciMLBase.DiscreteProblem
-                testval = testval - integrator.u
-            end
             testval
         end
     end

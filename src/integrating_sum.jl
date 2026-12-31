@@ -101,15 +101,6 @@ mutable struct SavingIntegrandSumAffect{
     integrand_inplace::Union{Nothing, Bool}
 end
 
-function SavingIntegrandSumAffect(
-        integrand_func, integrand_values, integrand_cache, accumulation_cache, gauss_pts, gauss_ws
-    )
-    return SavingIntegrandSumAffect(
-        integrand_func, integrand_values, integrand_cache, accumulation_cache,
-        gauss_pts, gauss_ws, nothing
-    )
-end
-
 function (affect!::SavingIntegrandSumAffect)(integrator)
     n = 0
     if integrator.sol.prob isa Union{SDEProblem, RODEProblem}
