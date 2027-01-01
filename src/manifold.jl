@@ -241,7 +241,7 @@ function SciMLBase.reinit!(
         cache::NonlinearSolveManifoldProjectionCache{iip}, u; p = cache.p
     ) where {iip}
     if !cache.first_call || (cache.ũ !== u || cache.p !== p)
-        compute_manifold_jacobian!(
+        cache.J = compute_manifold_jacobian!(
             cache.J, cache.manifold_jacobian, cache.autodiff,
             Val(iip), cache.manifold, cache.gu_cache, u, p, cache.di_extras
         )
@@ -346,7 +346,7 @@ function SciMLBase.reinit!(
         cache::SingleFactorizeManifoldProjectionCache{iip}, u; p = cache.p
     ) where {iip}
     if !cache.first_call || (cache.ũ !== u || cache.p !== p)
-        compute_manifold_jacobian!(
+        cache.J = compute_manifold_jacobian!(
             cache.J, cache.manifold_jacobian, cache.autodiff,
             Val(iip), cache.manifold, cache.gu_cache, u, p, cache.di_extras
         )
