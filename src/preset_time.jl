@@ -35,16 +35,22 @@ function _resolved_preset_tstops(f::PresetTimeFunction, integrator)
     return resolved
 end
 
+_preset_lt(a, b) = (a < b) || (b != b)
+
+function _preset_insorted(x, tstops)
+    isempty(tstops) && return false
+    i = searchsortedfirst(tstops, x; lt = _preset_lt)
+    return i <= lastindex(tstops) && tstops[i] == x
+end
+
 function (f::PresetTimeFunction)(u, t, integrator)
     tstops = _resolved_preset_tstops(f, integrator)
     return if hasproperty(integrator, :dt)
-        insorted(t, tstops) && (integrator.t - integrator.dt) != integrator.t
+        _preset_insorted(t, tstops) && (integrator.t - integrator.dt) != integrator.t
     else
-        insorted(t, tstops)
+        _preset_insorted(t, tstops)
     end
 end
-
-_preset_lt(a, b) = (a < b) || (b != b)
 
 function _preset_tstop_range(tstops, tdir, tspan)
     t0 = tdir * tspan[1]
@@ -88,7 +94,7 @@ function (f::PresetTimeFunction)(c, u, t, integrator)
             add_tstop!(integrator, tstop)
         end
     end
-    return if insorted(t, tstops)
+    return if _preset_insorted(t, tstops)
         f.user_affect!(integrator)
     end
 end
