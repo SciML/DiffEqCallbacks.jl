@@ -36,6 +36,12 @@ using DiffEqCallbacks, Test, JET
             @test_opt target_modules = (DiffEqCallbacks,) SavingCallback(
                 save_func, saved_values
             )
+            @test_opt target_modules = (DiffEqCallbacks,) SavingCallback(
+                save_func, saved_values; saveat = 1.0:-0.25:0.0
+            )
+            @test_opt target_modules = (DiffEqCallbacks,) SavingCallback(
+                save_func, saved_values; saveat = [0.75, 0.25, 0.5, 0.25]
+            )
 
             # Test PeriodicCallback constructor
             periodic_affect = (integrator) -> nothing

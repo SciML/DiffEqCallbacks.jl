@@ -6,12 +6,6 @@ struct PresetTimeFunction{T, T2, T3}
     cache_key::Symbol
     sort_inplace::Bool
 end
-function PresetTimeFunction(tstops, filter_tstops, initialize, user_affect!)
-    return PresetTimeFunction(
-        tstops, filter_tstops, initialize, user_affect!,
-        gensym(:PresetTimeCallback_cache), false
-    )
-end
 
 function _normalize_preset_tstops(tstops, sort_inplace)
     if tstops isa Number
