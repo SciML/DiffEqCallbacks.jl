@@ -142,7 +142,14 @@ function add_next_tstop!(integrator, S::PeriodicCallbackAffect)
     =#
     tdir_tnew = integrator.tdir * tnew
     cache.index[] += 1
-    return if tdir_tnew < get_tstops_max(integrator)
+    # `terminate!` from an earlier callback can empty the stops, and `get_tstops_max` throws
+    # on an empty list. Some integrators (`SSAStepper`) are empty in a normal solve.
+    tstops = get_tstops_array(integrator)
+    terminated = isempty(tstops) && integrator.sol.retcode != ReturnCode.Default
+    # One later stop is enough, and the last stored one is usually later. `get_tstops_max`
+    # scans every pending stop, so it is only the fallback.
+    later_stop = !isempty(tstops) && tdir_tnew < last(tstops)
+    return if !terminated && (later_stop || tdir_tnew < get_tstops_max(integrator))
         add_tstop!(integrator, tnew)
     end
 end
