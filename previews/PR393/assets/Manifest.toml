@@ -593,10 +593,10 @@ version = "1.11.0"
 
 [[deps.FindFirstFunctions]]
 deps = ["PrecompileTools"]
-git-tree-sha1 = "92a9c32d8728048b67b1e30ace0dc61a41cd39d1"
+git-tree-sha1 = "29e764ef8ee9b7bc9c3367f54064bb5707742304"
 registries = "General"
 uuid = "64ca27bc-2ba2-4a57-88aa-44e436879224"
-version = "3.4.3"
+version = "3.4.4"
 
     [deps.FindFirstFunctions.extensions]
     FindFirstFunctionsEnzymeCoreExt = "EnzymeCore"
