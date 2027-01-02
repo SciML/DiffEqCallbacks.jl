@@ -44,17 +44,18 @@ function (f::PresetTimeFunction)(u, t, integrator)
     end
 end
 
-_preset_lt_lo(a, b) = (a < b) || (b != b)
+_preset_lt(a, b) = (a < b) || (b != b)
 
 function _preset_tstop_range(tstops, tdir, tspan)
     t0 = tdir * tspan[1]
     t1 = tdir * tspan[2]
-    t0 < t1 || return 1:0
+    (isempty(tstops) || !(t0 < t1)) && return 1:0
     lo_t, hi_t = tdir > zero(tdir) ? (tspan[1], tspan[2]) : (tspan[2], tspan[1])
     # Binary search with `<` (and `NaN` ordered last, matching `sort`) so `±0.0`
-    # and mixed integer/float endpoints match strict `t0 < tdir * tstop < t1`.
-    lo = searchsortedlast(tstops, lo_t; lt = _preset_lt_lo) + 1
-    hi = searchsortedfirst(tstops, hi_t; lt = <) - 1
+    # and mixed integer/float endpoints match strict `t0 < tdir * tstop < t1`;
+    # using `_preset_lt` for both bounds also avoids `FastRangeOrderings` range traps.
+    lo = searchsortedlast(tstops, lo_t; lt = _preset_lt) + 1
+    hi = searchsortedfirst(tstops, hi_t; lt = _preset_lt) - 1
     return lo:hi
 end
 

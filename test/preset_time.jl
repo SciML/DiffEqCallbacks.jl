@@ -278,6 +278,10 @@ end
 
     @test run_sink(0.0:0.25:1.0, 1.0, (0.0, 1.0)) == [0.25, 0.5, 0.75]
     @test run_sink(1.0:-0.25:0.0, 1.0, (0.0, 1.0)) == [0.25, 0.5, 0.75]
+    @test run_sink(range(0.0, 1.0; length = 0), 1.0, (0.0, 1.0)) == Float64[]
+    @test run_sink(LinRange(0.0, 1.0, 0), 1.0, (0.0, 1.0)) == Float64[]
+    @test run_sink(range(-1.5e308, 1.5e308; length = 5), 1.0, (0.0, 1.0e308)) == [7.5e307]
+    @test run_sink(Base.IdentityUnitRange(-5:5), 1.0, (-2.0, 2.0)) == [-1.0, 0.0, 1.0]
     @test run_sink(0:4, 1.0, (0, 4)) == [1.0, 2.0, 3.0]
     @test run_sink(SVector(0.75, 0.25, -0.0, 0.0, NaN), 1.0, (0.0, 1.0)) == [0.25, 0.75]
 end
