@@ -1,6 +1,6 @@
-using OrdinaryDiffEqTsit5, DiffEqCallbacks, ForwardDiff, Test
+using OrdinaryDiffEqTsit5, DiffEqCallbacks, ForwardDiff, SparseArrays, Test
 import DiffEqBase
-import OrdinaryDiffEqTsit5: add_tstop!
+import SciMLBase: add_tstop!
 
 function some_dynamics(u, p, t)
     du = zeros(length(u))
@@ -197,4 +197,36 @@ end
 
 @testset "Preset initializer allocations" begin
     check_preset_initializer_allocations()
+end
+
+@testset "Sparse preset stops" begin
+    prob = ODEProblem((u, p, t) -> zero(u), 0.0, (1.0, 2.0))
+    for sort_inplace in (false, true)
+        stops = sparsevec([3, 5, 8, 9], [1.75, 2.1, 1.25, 1.5], 10_000)
+        cb = PresetTimeCallback(stops, identity; sort_inplace = sort_inplace)
+        integ = init(prob, Tsit5(); callback = cb)
+        @test sort(DiffEqBase.get_tstops_array(integ)) == [1.25, 1.5, 1.75, 2.0]
+
+        cb_fn = PresetTimeCallback(_ -> copy(stops), identity; sort_inplace = sort_inplace)
+        integ_fn = init(prob, Tsit5(); callback = cb_fn)
+        @test sort(DiffEqBase.get_tstops_array(integ_fn)) == [1.25, 1.5, 1.75, 2.0]
+    end
+
+    function sparse_preset_init_time(n)
+        stops = sparsevec([3, 5, 8, 9], [1.75, 2.1, 1.25, 1.5], n)
+        cb = PresetTimeCallback(stops, identity)
+        run() = init(prob, Tsit5(); callback = cb)
+        @test sort(DiffEqBase.get_tstops_array(run())) == [1.25, 1.5, 1.75, 2.0]
+        return minimum([@elapsed run() for _ in 1:5])
+    end
+
+    t_small = sparse_preset_init_time(10_000)
+    t_large = sparse_preset_init_time(10_000_000)
+    @test t_large <= 50 * max(t_small, 1.0e-5)
+
+    # Also verify non-aliased Float32 view snapshot branch.
+    vals = Float32[0.5, 1.25, 1.75, 2.5]
+    cb_view = PresetTimeCallback(view(vals, :), identity; sort_inplace = true)
+    integ_view = init(prob, Tsit5(); callback = cb_view)
+    @test sort(DiffEqBase.get_tstops_array(integ_view)) == [1.25, 1.75, 2.0]
 end

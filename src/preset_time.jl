@@ -65,17 +65,19 @@ function (f::PresetTimeFunction)(c, u, t, integrator)
         tspan = integrator.sol.prob.tspan
         t0 = tdir * tspan[1]
         t1 = tdir * tspan[2]
-        if f.sort_inplace
-            # Registering a stop can mutate the array returned by a callable.
-            filtered_tstops = filter(tstop -> t0 < tdir * tstop < t1, tstops)
-            for tstop in filtered_tstops
-                add_tstop!(integrator, tstop)
-            end
-        else
+        if !f.sort_inplace && tstops isa StridedVector
             for tstop in tstops
                 if t0 < tdir * tstop < t1
                     add_tstop!(integrator, tstop)
                 end
+            end
+        else
+            # Snapshot sort_inplace inputs so add_tstop! cannot mutate an aliased
+            # array during iteration, and keep bulk selection for non-strided
+            # vectors (such as SparseVector) to avoid scanning implicit zeros.
+            filtered_tstops = tstops[@. t0 < tdir * tstops < t1]
+            for tstop in filtered_tstops
+                add_tstop!(integrator, tstop)
             end
         end
     else
