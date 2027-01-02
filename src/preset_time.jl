@@ -35,13 +35,34 @@ function _resolved_preset_tstops(f::PresetTimeFunction, integrator)
     return resolved
 end
 
+_preset_lt(a, b) = (a < b) || (b != b)
+
+function _preset_insorted(x, tstops)
+    isempty(tstops) && return false
+    i = searchsortedfirst(tstops, x; lt = _preset_lt)
+    return i <= lastindex(tstops) && tstops[i] == x
+end
+
 function (f::PresetTimeFunction)(u, t, integrator)
     tstops = _resolved_preset_tstops(f, integrator)
     return if hasproperty(integrator, :dt)
-        insorted(t, tstops) && (integrator.t - integrator.dt) != integrator.t
+        _preset_insorted(t, tstops) && (integrator.t - integrator.dt) != integrator.t
     else
-        insorted(t, tstops)
+        _preset_insorted(t, tstops)
     end
+end
+
+function _preset_tstop_range(tstops, tdir, tspan)
+    t0 = tdir * tspan[1]
+    t1 = tdir * tspan[2]
+    (isempty(tstops) || !(t0 < t1)) && return 1:0
+    lo_t, hi_t = tdir > zero(tdir) ? (tspan[1], tspan[2]) : (tspan[2], tspan[1])
+    # Binary search with `<` (and `NaN` ordered last, matching `sort`) so `±0.0`
+    # and mixed integer/float endpoints match strict `t0 < tdir * tstop < t1`;
+    # using `_preset_lt` for both bounds also avoids `FastRangeOrderings` range traps.
+    lo = searchsortedlast(tstops, lo_t; lt = _preset_lt) + 1
+    hi = searchsortedfirst(tstops, hi_t; lt = _preset_lt) - 1
+    return lo:hi
 end
 
 function (f::PresetTimeFunction)(c, u, t, integrator)
@@ -55,16 +76,25 @@ function (f::PresetTimeFunction)(c, u, t, integrator)
     end
 
     if f.filter_tstops
-        tdir = integrator.tdir
-        tspan = integrator.sol.prob.tspan
-        _tstops = tstops[@. tdir * tspan[1] < tdir * tstops < tdir * tspan[2]]
+        r = _preset_tstop_range(tstops, integrator.tdir, integrator.sol.prob.tspan)
+        if !isempty(r)
+            if f.sort_inplace
+                # Snapshot the interior slice so add_tstop! cannot mutate an aliased array.
+                for tstop in tstops[r]
+                    add_tstop!(integrator, tstop)
+                end
+            else
+                for i in r
+                    add_tstop!(integrator, tstops[i])
+                end
+            end
+        end
     else
-        _tstops = tstops
+        for tstop in tstops
+            add_tstop!(integrator, tstop)
+        end
     end
-    for tstop in _tstops
-        add_tstop!(integrator, tstop)
-    end
-    return if insorted(t, tstops)
+    return if _preset_insorted(t, tstops)
         f.user_affect!(integrator)
     end
 end
