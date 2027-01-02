@@ -1,4 +1,4 @@
-using OrdinaryDiffEqTsit5, DiffEqCallbacks, ForwardDiff, SparseArrays, Test
+using OrdinaryDiffEqTsit5, DiffEqCallbacks, ForwardDiff, SparseArrays, StaticArrays, Test
 import DiffEqBase
 import SciMLBase: add_tstop!
 
@@ -224,9 +224,60 @@ end
     t_large = sparse_preset_init_time(10_000_000)
     @test t_large <= 50 * max(t_small, 1.0e-5)
 
-    # Also verify non-aliased Float32 view snapshot branch.
+    # Also verify non-aliased Float32 view snapshot branch and slice-sized allocation.
     vals = Float32[0.5, 1.25, 1.75, 2.5]
     cb_view = PresetTimeCallback(view(vals, :), identity; sort_inplace = true)
     integ_view = init(prob, Tsit5(); callback = cb_view)
     @test sort(DiffEqBase.get_tstops_array(integ_view)) == [1.25, 1.75, 2.0]
+
+    function check_view_snapshot_allocations()
+        big_vals = Float32[i * 1.0f-6 for i in 1:1_000_000]
+        sink = PresetStopSink(sizehint!(Float64[], 5), 1.0, (prob = (tspan = (0.0f0, 5.5f-6),),), 5)
+        cb_big = PresetTimeCallback(
+            view(big_vals, :), identity;
+            sort_inplace = true, initialize = (c, u, t, i) -> nothing
+        )
+        cb_big.initialize(cb_big, 0.0f0, 0.0f0, sink)
+        empty!(sink.tstops)
+        allocs = @allocated cb_big.initialize(cb_big, 0.0f0, 0.0f0, sink)
+        @test allocs < 1024
+        return @test sink.tstops == Float64.(big_vals[1:5])
+    end
+    check_view_snapshot_allocations()
+end
+
+@testset "Binary-search filtering edge cases" begin
+    function run_sink(stops, tdir, tspan; sort_inplace = false)
+        sink = PresetStopSink(Float64[], tdir, (prob = (tspan = tspan,),), 32)
+        cb = PresetTimeCallback(
+            stops, identity;
+            sort_inplace = sort_inplace, initialize = (c, u, t, i) -> nothing
+        )
+        cb.initialize(cb, 0.0, tspan[1], sink)
+        return sink.tstops
+    end
+
+    mixed = [-Inf, -1.0, -0.5, -0.0, 0.0, 0.5, 1.0, Inf, NaN]
+    @test run_sink(mixed, 1.0, (0.0, 1.0)) == [0.5]
+    @test run_sink(mixed, 1.0, (-0.0, 1.0)) == [0.5]
+    @test run_sink(mixed, 1.0, (-1.0, 0.0)) == [-0.5]
+    @test run_sink(mixed, 1.0, (-1.0, -0.0)) == [-0.5]
+    @test run_sink(mixed, 1.0, (-1, 0)) == [-0.5]
+    @test run_sink(mixed, 1.0, (0, 1)) == [0.5]
+    @test run_sink(mixed, -1.0, (0.0, -1.0)) == [-0.5]
+    @test run_sink(mixed, -1.0, (1.0, -0.0)) == [0.5]
+    @test run_sink(mixed, 0.0, (0.0, 1.0)) == Float64[]
+    @test run_sink(mixed, 1.0, (-Inf, Inf)) == [-1.0, -0.5, -0.0, 0.0, 0.5, 1.0]
+    @test run_sink(Float64[], 1.0, (0.0, 1.0)) == Float64[]
+
+    sp_neg0 = sparsevec([1, 2, 3], [-0.0, 0.5, -0.5], 10)
+    @test run_sink(sp_neg0, 1.0, (-1.0, 0.0)) == [-0.5]
+    @test run_sink(sp_neg0, 1.0, (-1, 0)) == [-0.5]
+    @test run_sink(sp_neg0, 1.0, (0.0, 1.0)) == [0.5]
+    @test run_sink(sp_neg0, 1.0, (-0.0, 1.0)) == [0.5]
+
+    @test run_sink(0.0:0.25:1.0, 1.0, (0.0, 1.0)) == [0.25, 0.5, 0.75]
+    @test run_sink(1.0:-0.25:0.0, 1.0, (0.0, 1.0)) == [0.25, 0.5, 0.75]
+    @test run_sink(0:4, 1.0, (0, 4)) == [1.0, 2.0, 3.0]
+    @test run_sink(SVector(0.75, 0.25, -0.0, 0.0, NaN), 1.0, (0.0, 1.0)) == [0.25, 0.75]
 end

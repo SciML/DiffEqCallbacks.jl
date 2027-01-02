@@ -44,6 +44,20 @@ function (f::PresetTimeFunction)(u, t, integrator)
     end
 end
 
+_preset_lt_lo(a, b) = (a < b) || (b != b)
+
+function _preset_tstop_range(tstops, tdir, tspan)
+    t0 = tdir * tspan[1]
+    t1 = tdir * tspan[2]
+    t0 < t1 || return 1:0
+    lo_t, hi_t = tdir > zero(tdir) ? (tspan[1], tspan[2]) : (tspan[2], tspan[1])
+    # Binary search with `<` (and `NaN` ordered last, matching `sort`) so `±0.0`
+    # and mixed integer/float endpoints match strict `t0 < tdir * tstop < t1`.
+    lo = searchsortedlast(tstops, lo_t; lt = _preset_lt_lo) + 1
+    hi = searchsortedfirst(tstops, hi_t; lt = <) - 1
+    return lo:hi
+end
+
 function (f::PresetTimeFunction)(c, u, t, integrator)
     f.initialize(c, u, t, integrator)
     tstops = if f.tstops isa AbstractVector
@@ -55,23 +69,17 @@ function (f::PresetTimeFunction)(c, u, t, integrator)
     end
 
     if f.filter_tstops
-        tdir = integrator.tdir
-        tspan = integrator.sol.prob.tspan
-        t0 = tdir * tspan[1]
-        t1 = tdir * tspan[2]
-        if !f.sort_inplace && tstops isa StridedVector
-            for tstop in tstops
-                if t0 < tdir * tstop < t1
+        r = _preset_tstop_range(tstops, integrator.tdir, integrator.sol.prob.tspan)
+        if !isempty(r)
+            if f.sort_inplace
+                # Snapshot the interior slice so add_tstop! cannot mutate an aliased array.
+                for tstop in tstops[r]
                     add_tstop!(integrator, tstop)
                 end
-            end
-        else
-            # Snapshot sort_inplace inputs so add_tstop! cannot mutate an aliased
-            # array during iteration, and keep bulk selection for non-strided
-            # vectors (such as SparseVector) to avoid scanning implicit zeros.
-            filtered_tstops = tstops[@. t0 < tdir * tstops < t1]
-            for tstop in filtered_tstops
-                add_tstop!(integrator, tstop)
+            else
+                for i in r
+                    add_tstop!(integrator, tstops[i])
+                end
             end
         end
     else
