@@ -142,7 +142,17 @@ function add_next_tstop!(integrator, S::PeriodicCallbackAffect)
     =#
     tdir_tnew = integrator.tdir * tnew
     cache.index[] += 1
-    return if tdir_tnew < get_tstops_max(integrator)
+    tstops_max = try
+        get_tstops_max(integrator)
+    catch err
+        # `terminate!` empties the stops of some integrators, which then have no maximum.
+        # That is a `MethodError` up to Julia 1.11 and an `ArgumentError` afterwards.
+        err isa Union{ArgumentError, MethodError} &&
+            occursin("over an empty collection", sprint(showerror, err)) &&
+            integrator.sol.retcode != ReturnCode.Default || rethrow()
+        return nothing
+    end
+    return if tdir_tnew < tstops_max
         add_tstop!(integrator, tnew)
     end
 end

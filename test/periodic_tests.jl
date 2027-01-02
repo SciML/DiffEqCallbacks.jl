@@ -1,5 +1,6 @@
 using Test, OrdinaryDiffEqTsit5, DiffEqCallbacks
 using SciMLBase: EnsembleProblem, EnsembleThreads, remake, ReturnCode
+import DiffEqBase, SciMLBase
 
 tmin = 0.1
 tmax = 5.2
@@ -97,6 +98,98 @@ cb = PeriodicCallback(
 sol = solve(prob, Tsit5(), callback = cb)
 @test sol.retcode == ReturnCode.Terminated
 @test sol.t[end] == tmax
+
+# `terminate!` from another callback exactly on a tick, in either `CallbackSet` order
+@testset "terminate! with $code on a PeriodicCallback tick, $order" for code in
+        (ReturnCode.Terminated, ReturnCode.Success, ReturnCode.Failure),
+        order in ("terminator first", "periodic first")
+
+    ticks = Float64[]
+    tick = PeriodicCallback(integrator -> push!(ticks, integrator.t), 1.0)
+    stop = DiscreteCallback(
+        (u, t, integrator) -> t == 4.0, integrator -> terminate!(integrator, code)
+    )
+    callback = order == "terminator first" ? CallbackSet(stop, tick) :
+        CallbackSet(tick, stop)
+    prob = ODEProblem((u, p, t) -> -u, 1.0, (0.0, 10.0))
+    integrator = init(prob, Tsit5(); callback)
+    # the first solve, one after `reinit!`, and a second one with the same callbacks
+    for sol in (
+            () -> solve!(integrator), () -> (reinit!(integrator); solve!(integrator)),
+            () -> solve(prob, Tsit5(); callback),
+        )
+        empty!(ticks)
+        solution = sol()
+        @test solution.retcode == code
+        @test solution.t[end] == 4.0
+        @test ticks == [1.0, 2.0, 3.0, 4.0]
+    end
+end
+
+@testset "terminate! in an earlier initialize" begin
+    stop = DiscreteCallback(
+        (u, t, integrator) -> false, terminate!;
+        initialize = (cb, u, t, integrator) -> terminate!(integrator)
+    )
+    callback = CallbackSet(stop, PeriodicCallback(integrator -> nothing, 1.0))
+    # `dt` is given because the automatic initial step needs a pending stop
+    sol = solve(ODEProblem((u, p, t) -> -u, 1.0, (0.0, 10.0)), Tsit5(); callback, dt = 0.1)
+    @test sol.retcode == ReturnCode.Terminated
+    @test all(iszero, sol.t)
+end
+
+# Integrators that only implement what scheduling a tick needs
+struct MaxOnlyIntegrator{S} <: SciMLBase.DEIntegrator{Nothing, false, Float64, Float64}
+    t::Float64
+    tdir::Float64
+    sol::S
+    tstops::Vector{Float64}
+end
+DiffEqBase.get_tstops_max(integrator::MaxOnlyIntegrator) = maximum(integrator.tstops)
+SciMLBase.add_tstop!(integrator::MaxOnlyIntegrator, t) = push!(integrator.tstops, t)
+
+# No pending stops to list, but a horizon up to which to schedule
+struct HorizonIntegrator{S} <: SciMLBase.DEIntegrator{Nothing, false, Float64, Float64}
+    t::Float64
+    tdir::Float64
+    sol::S
+    added::Vector{Float64}
+end
+DiffEqBase.get_tstops_array(integrator::HorizonIntegrator) = Float64[]
+DiffEqBase.get_tstops_max(integrator::HorizonIntegrator) = 10.0
+SciMLBase.add_tstop!(integrator::HorizonIntegrator, t) = push!(integrator.added, t)
+
+# schedules the first tick in `initialize`, and the second in the affect
+function schedule_two_ticks(integrator)
+    cb = PeriodicCallback(integrator -> nothing, 1.0; initialize = (args...) -> nothing)
+    cb.initialize(cb, 0.0, 0.0, integrator)
+    return cb.affect!(integrator)
+end
+
+const TICK_RETCODES = (ReturnCode.Default, ReturnCode.Success, ReturnCode.Terminated)
+
+@testset "PeriodicCallback without get_tstops_array, $retcode" for retcode in TICK_RETCODES
+    integrator = MaxOnlyIntegrator(0.0, 1.0, (; retcode), [10.0])
+    schedule_two_ticks(integrator)
+    @test integrator.tstops == [10.0, 1.0, 2.0]
+end
+
+@testset "PeriodicCallback with no listed stops, $retcode" for retcode in TICK_RETCODES
+    integrator = HorizonIntegrator(0.0, 1.0, (; retcode), Float64[])
+    schedule_two_ticks(integrator)
+    @test integrator.added == [1.0, 2.0]
+end
+
+# an empty maximum is only expected once the return code is set
+@testset "PeriodicCallback with an empty maximum, $retcode" for retcode in TICK_RETCODES
+    integrator = MaxOnlyIntegrator(0.0, 1.0, (; retcode), Float64[])
+    if retcode == ReturnCode.Default
+        @test_throws "over an empty collection" schedule_two_ticks(integrator)
+    else
+        schedule_two_ticks(integrator)
+        @test isempty(integrator.tstops)
+    end
+end
 
 # Test that `Δt > tspan[2]` does not extend the simulation beyond `tspan[2]`
 # when `initial_affect = false`.
